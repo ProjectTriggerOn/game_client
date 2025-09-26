@@ -34,6 +34,7 @@
 #include "mesh_field.h"
 #include "sampler.h"
 #include "scene.h"
+#include "shader_field.h"
 
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -79,7 +80,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR, _I
 	Circle_DebugInitialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
 	Cube_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
+
+	
+
 	MeshField_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
+
+	Shader_Field_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
 	Grid_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
