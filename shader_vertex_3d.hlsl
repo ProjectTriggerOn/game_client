@@ -59,7 +59,7 @@ VS_OUT main(VS_IN vi)
     // そこで逆行列の転置行列を使う
     float normalW = mul(float4(vi.normalL.xyz, 0.0f), world);
     normalW = normalize(normalW);
-    float d1 = dot(-directional_world_vector, vi.normalL);
+    float d1 = max(0.0f,dot(-directional_world_vector, vi.normalL));
 	float3 color = vi.color.rgb * d1 * directional_color.rgb + ambient_color.rgb * vi.color;
 	vo.color = float4(color,vi.color.a);
 
