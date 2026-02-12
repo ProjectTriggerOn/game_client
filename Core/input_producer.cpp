@@ -1,8 +1,7 @@
 // The only place that reads the keyboard and mouse for gameplay.
 
 #include "input_producer.h"
-#include "mock_network.h"
-#include "mock_server.h"
+#include "i_network.h"
 #include "key_logger.h"
 #include "ms_logger.h"
 #include "player_cam_fps.h"
@@ -22,7 +21,7 @@ InputProducer::InputProducer()
 {
 }
 
-void InputProducer::Initialize(MockNetwork* pNetwork)
+void InputProducer::Initialize(INetwork* pNetwork)
 {
     m_pNetwork = pNetwork;
     m_TargetTick = 0;
@@ -33,6 +32,8 @@ void InputProducer::Initialize(MockNetwork* pNetwork)
     m_Buttons = InputButtons::NONE;
     m_JumpPending = false;
     m_LastCmd = {};
+    m_LastServerState = {};
+    m_HasServerState = false;
 }
 
 void InputProducer::Finalize()
@@ -55,12 +56,10 @@ void InputProducer::Update()
 
     // Clear the sticky jump only once the server shows us airborne, so frame
     // and tick timing can't lose it.
-    extern MockServer* g_pMockServer;
-    if (m_JumpPending && g_pMockServer)
+    if (m_JumpPending && m_HasServerState)
     {
-        const NetPlayerState& state = g_pMockServer->GetPlayerState();
-        if ((state.stateFlags & NetStateFlags::IS_JUMPING) ||
-            !(state.stateFlags & NetStateFlags::IS_GROUNDED))
+        if ((m_LastServerState.stateFlags & NetStateFlags::IS_JUMPING) ||
+            !(m_LastServerState.stateFlags & NetStateFlags::IS_GROUNDED))
         {
             m_JumpPending = false;
         }

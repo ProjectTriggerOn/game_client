@@ -1,29 +1,29 @@
 #pragma once
 // In-process queues between the client and MockServer, for local testing.
 
-#include "net_common.h"
+#include "i_network.h"
 #include <queue>
 #include <mutex>
 
-class MockNetwork
+class MockNetwork : public INetwork
 {
 public:
     MockNetwork() = default;
-    ~MockNetwork() = default;
+    ~MockNetwork() override = default;
 
-    void Initialize();
-    void Finalize();
+    void Initialize() override;
+    void Finalize() override;
 
-    void SendInputCmd(const InputCmd& cmd);
-    bool ReceiveInputCmd(InputCmd& outCmd);
-    size_t GetInputQueueSize() const;
+    void SendInputCmd(const InputCmd& cmd) override;
+    bool ReceiveInputCmd(InputCmd& outCmd) override;
+    size_t GetInputQueueSize() const override;
 
-    void SendSnapshot(const Snapshot& snapshot);
-    bool ReceiveSnapshot(Snapshot& outSnapshot);
-    size_t GetSnapshotQueueSize() const;
+    void SendSnapshot(const Snapshot& snapshot) override;
+    bool ReceiveSnapshot(Snapshot& outSnapshot) override;
+    size_t GetSnapshotQueueSize() const override;
 
-    uint32_t GetTotalInputsSent() const { return m_TotalInputsSent; }
-    uint32_t GetTotalSnapshotsSent() const { return m_TotalSnapshotsSent; }
+    uint32_t GetTotalInputsSent() const override { return m_TotalInputsSent; }
+    uint32_t GetTotalSnapshotsSent() const override { return m_TotalSnapshotsSent; }
 
 private:
     std::queue<InputCmd> m_UpstreamQueue;

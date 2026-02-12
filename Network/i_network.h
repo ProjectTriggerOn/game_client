@@ -1,0 +1,29 @@
+#pragma once
+// The client's link to the authoritative server: MockNetwork for local testing,
+// ENetClientNetwork for a real server.
+
+#include "net_common.h"
+#include <cstdint>
+
+class INetwork
+{
+public:
+    virtual ~INetwork() = default;
+
+    virtual void Initialize() = 0;
+    virtual void Finalize() = 0;
+
+    // Client -> Server
+    virtual void SendInputCmd(const InputCmd& cmd) = 0;
+    virtual bool ReceiveInputCmd(InputCmd& outCmd) = 0;
+    virtual size_t GetInputQueueSize() const = 0;
+
+    // Server -> Client
+    virtual void SendSnapshot(const Snapshot& snapshot) = 0;
+    virtual bool ReceiveSnapshot(Snapshot& outSnapshot) = 0;
+    virtual size_t GetSnapshotQueueSize() const = 0;
+
+    // Debug / statistics
+    virtual uint32_t GetTotalInputsSent() const = 0;
+    virtual uint32_t GetTotalSnapshotsSent() const = 0;
+};
