@@ -5,7 +5,7 @@
 
 #include "net_common.h"
 
-class MockNetwork;
+class INetwork;
 
 class MockServer
 {
@@ -16,7 +16,7 @@ public:
     MockServer();
     ~MockServer();
 
-    void Initialize(MockNetwork* pNetwork);
+    void Initialize(INetwork* pNetwork);
     void Finalize();
 
     // Every render frame; runs as many fixed ticks as have accumulated.
@@ -38,7 +38,7 @@ private:
     void BroadcastSnapshot();
 
 private:
-    MockNetwork* m_pNetwork;
+    INetwork* m_pNetwork;
     
     double m_Accumulator;           // time not yet consumed by a tick
     double m_ServerTime;

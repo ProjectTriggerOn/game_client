@@ -4,7 +4,7 @@
 
 #include "net_common.h"
 
-class MockNetwork;
+class INetwork;
 
 class InputProducer
 {
@@ -12,7 +12,7 @@ public:
     InputProducer();
     ~InputProducer() = default;
 
-    void Initialize(MockNetwork* pNetwork);
+    void Initialize(INetwork* pNetwork);
     void Finalize();
 
     //-------------------------------------------------------------------------
@@ -22,6 +22,9 @@ public:
 
     // This frame's command, for client-side prediction.
     const InputCmd& GetLastInputCmd() const { return m_LastCmd; }
+
+    // The sticky jump clears once the server state shows the player airborne.
+    void SetLastServerState(const NetPlayerState& state) { m_LastServerState = state; m_HasServerState = true; }
 
     //-------------------------------------------------------------------------
     // Target tick for synchronization
@@ -35,7 +38,7 @@ private:
     InputCmd BuildInputCmd() const;
 
 private:
-    MockNetwork* m_pNetwork;
+    INetwork* m_pNetwork;
     
     uint32_t m_TargetTick;      // Next server tick to target
     
@@ -46,8 +49,11 @@ private:
     uint32_t m_Buttons;         // InputButtons
     
     bool m_JumpPending;         // held until the server has processed the jump
-    
+
     InputCmd m_LastCmd;         // built every frame, not only on send frames
+
+    NetPlayerState m_LastServerState;
+    bool m_HasServerState;
 };
 
 // Set in main.cpp.
