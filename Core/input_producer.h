@@ -1,0 +1,54 @@
+#pragma once
+// Turns this frame's keyboard and mouse state into the InputCmd sent through
+// INetwork.
+
+#include "net_common.h"
+
+class MockNetwork;
+
+class InputProducer
+{
+public:
+    InputProducer();
+    ~InputProducer() = default;
+
+    void Initialize(MockNetwork* pNetwork);
+    void Finalize();
+
+    //-------------------------------------------------------------------------
+    // Called every render frame - samples input and sends InputCmd
+    //-------------------------------------------------------------------------
+    void Update();
+
+    // This frame's command, for client-side prediction.
+    const InputCmd& GetLastInputCmd() const { return m_LastCmd; }
+
+    //-------------------------------------------------------------------------
+    // Target tick for synchronization
+    //-------------------------------------------------------------------------
+    void SetTargetTick(uint32_t tick) { m_TargetTick = tick; }
+    uint32_t GetTargetTick() const { return m_TargetTick; }
+
+private:
+    void SampleInput();
+
+    InputCmd BuildInputCmd() const;
+
+private:
+    MockNetwork* m_pNetwork;
+    
+    uint32_t m_TargetTick;      // Next server tick to target
+    
+    float m_MoveAxisX;          // -1 to 1 (A/D)
+    float m_MoveAxisY;          // -1 to 1 (S/W)
+    float m_Yaw;                // radians
+    float m_Pitch;              // radians
+    uint32_t m_Buttons;         // InputButtons
+    
+    bool m_JumpPending;         // held until the server has processed the jump
+    
+    InputCmd m_LastCmd;         // built every frame, not only on send frames
+};
+
+// Set in main.cpp.
+extern InputProducer* g_pInputProducer;
