@@ -103,5 +103,6 @@ private:
     RemotePlayerStateMachine* m_StateMachine;
 };
 
-// Global accessor
-extern RemotePlayer* g_pRemotePlayer;
+// Indexed by playerId.
+extern RemotePlayer g_RemotePlayers[];
+extern bool g_RemotePlayerActive[];

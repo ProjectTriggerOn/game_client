@@ -6,8 +6,8 @@
 
 using namespace DirectX;
 
-// Global accessor
-RemotePlayer* g_pRemotePlayer = nullptr;
+RemotePlayer g_RemotePlayers[MAX_PLAYERS];
+bool g_RemotePlayerActive[MAX_PLAYERS] = {};
 
 RemotePlayer::RemotePlayer()
     : m_InterpolationDelay(0.1)    // 100ms interpolation delay
