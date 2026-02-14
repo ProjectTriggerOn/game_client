@@ -47,6 +47,7 @@
 #include "input_producer.h"
 #include "remote_player.h"
 #include "i_network.h"
+#include "config.h"
 
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -56,8 +57,8 @@ MockServer* g_pMockServer = nullptr;
 
 INetwork* g_pNetwork = nullptr;
 
-// Network mode flag
-static bool g_UseENet = false;
+// "mock", "local", or "remote" (config.toml)
+static std::string g_NetworkMode;
 
 int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpCmdLine, _In_ int nCmdShow)
 {
@@ -107,47 +108,29 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 	Scene_Initialize();
 
-	// ========================================================================
-	// Network Mode Selection
-	// --enet flag: connect to remote server via ENet
-	// Default: mock mode (local in-process server)
-	// ========================================================================
-	g_UseENet = (strstr(lpCmdLine, "--enet") != nullptr);
+	// Load global config
+	Config::GetInstance().Load("config.toml");
+	g_NetworkMode = Config::GetInstance().GetString("network", "mode", "mock");
 
 	static MockNetwork g_MockNetwork;
 	static MockServer g_MockServer;
 	static ENetClientNetwork g_ENetNetwork;
 
-	if (g_UseENet)
+	if (g_NetworkMode == "local" || g_NetworkMode == "remote")
 	{
-		// ENet mode: connect to remote server
-		const char* serverHost = "127.0.0.1";
-		uint16_t serverPort = 7777;
+		std::string serverHost = (g_NetworkMode == "remote")
+			? Config::GetInstance().GetString("network", "remote_host", "127.0.0.1")
+			: Config::GetInstance().GetString("network", "local_host", "127.0.0.1");
+		uint16_t serverPort = static_cast<uint16_t>(Config::GetInstance().ServerPort());
 
-		// Parse optional --host=X and --port=X
-		const char* hostArg = strstr(lpCmdLine, "--host=");
-		if (hostArg)
-		{
-			static char hostBuf[256];
-			sscanf_s(hostArg, "--host=%255s", hostBuf, (unsigned)sizeof(hostBuf));
-			serverHost = hostBuf;
-		}
-		const char* portArg = strstr(lpCmdLine, "--port=");
-		if (portArg)
-		{
-			int p = 0;
-			sscanf_s(portArg, "--port=%d", &p);
-			if (p > 0 && p <= 65535) serverPort = static_cast<uint16_t>(p);
-		}
-
-		g_ENetNetwork.SetServerAddress(serverHost, serverPort);
+		g_ENetNetwork.SetServerAddress(serverHost.c_str(), serverPort);
 		g_ENetNetwork.Initialize();
 		g_pNetwork = &g_ENetNetwork;
 		g_pMockServer = nullptr;
 	}
 	else
 	{
-		// Mock mode: local in-process server
+		// Mock mode: local in-process server (default)
 		g_MockNetwork.Initialize();
 		g_MockServer.Initialize(&g_MockNetwork);
 		g_pNetwork = &g_MockNetwork;
@@ -250,7 +233,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 				// ====================================================================
 				// Network: Poll events (ENet) or run local server (Mock)
 				// ====================================================================
-				if (g_UseENet)
+				if (g_NetworkMode == "local" || g_NetworkMode == "remote")
 				{
 					g_ENetNetwork.PollEvents();
 				}
@@ -292,7 +275,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 	//Game_Finalize();
 
-	if (g_UseENet)
+	if (g_NetworkMode == "local" || g_NetworkMode == "remote")
 	{
 		g_ENetNetwork.Finalize();
 	}
