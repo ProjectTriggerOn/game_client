@@ -24,6 +24,7 @@ RemotePlayer::RemotePlayer()
     , m_LastRenderPosition{ 0.0f, 0.0f, 0.0f }
     , m_DebugIsStuck(false)
     , m_IsActive(false)
+    , m_TeamId(PlayerTeam::RED)
     , m_Height(2.0f)
     , m_ModelFront{ 0.0f, 0.0f, 1.0f }
     , m_Model(nullptr)
@@ -50,8 +51,10 @@ void RemotePlayer::Initialize(const XMFLOAT3& position)
     m_SyncMode = "INIT";
     m_SnapshotBuffer.clear();
     
-    // Load character model
-    m_Model = ModelAni_Load("resource/model/lpsp_tpc.fbx");
+    const char* modelPath = (m_TeamId == PlayerTeam::BLUE)
+        ? "resource/model/lpsp_tpc_blue_003.fbx"
+        : "resource/model/lpsp_tpc_red_001.fbx";
+    m_Model = ModelAni_Load(modelPath);
     
     if (m_Model)
     {
@@ -83,6 +86,34 @@ void RemotePlayer::Finalize()
     {
         ModelAni_Release(m_Model);
         m_Model = nullptr;
+    }
+}
+
+void RemotePlayer::SetTeam(uint8_t teamId)
+{
+    if (teamId == m_TeamId) return;
+    m_TeamId = teamId;
+
+    if (m_Animator)
+    {
+        delete m_Animator;
+        m_Animator = nullptr;
+    }
+    if (m_Model)
+    {
+        ModelAni_Release(m_Model);
+        m_Model = nullptr;
+    }
+
+    const char* modelPath = (m_TeamId == PlayerTeam::BLUE)
+        ? "resource/model/lpsp_tpc_blue003.fbx"
+        : "resource/model/lpsp_tpc_red_001.fbx";
+    m_Model = ModelAni_Load(modelPath);
+
+    if (m_Model)
+    {
+        m_Animator = new Animator();
+        m_Animator->Init(m_Model);
     }
 }
 
