@@ -30,6 +30,7 @@ RemotePlayer::RemotePlayer()
     , m_Model(nullptr)
     , m_Animator(nullptr)
     , m_StateMachine(nullptr)
+    , m_WeaponModel(nullptr)
 {
 }
 
@@ -53,15 +54,20 @@ void RemotePlayer::Initialize(const XMFLOAT3& position)
     
     const char* modelPath = (m_TeamId == PlayerTeam::BLUE)
         ? "resource/model/lpsp_tpc_blue_003.fbx"
-        : "resource/model/lpsp_tpc_red_001.fbx";
+        : "resource/model/lpsp_tpc_red_004.fbx";
     m_Model = ModelAni_Load(modelPath);
-    
+
     if (m_Model)
     {
         m_Animator = new Animator();
         m_Animator->Init(m_Model);
     }
-    
+
+    const char* weaponPath = (m_TeamId == PlayerTeam::BLUE)
+        ? "resource/model/m4_003.fbx"
+        : "resource/model/ak_002.fbx";
+    m_WeaponModel = ModelLoad(weaponPath, 1.0f);
+
     m_StateMachine = new RemotePlayerStateMachine();
 }
 
@@ -87,6 +93,12 @@ void RemotePlayer::Finalize()
         ModelAni_Release(m_Model);
         m_Model = nullptr;
     }
+
+    if (m_WeaponModel)
+    {
+        ModelRelease(m_WeaponModel);
+        m_WeaponModel = nullptr;
+    }
 }
 
 void RemotePlayer::SetTeam(uint8_t teamId)
@@ -107,7 +119,7 @@ void RemotePlayer::SetTeam(uint8_t teamId)
 
     const char* modelPath = (m_TeamId == PlayerTeam::BLUE)
         ? "resource/model/lpsp_tpc_blue_003.fbx"
-        : "resource/model/lpsp_tpc_red_001.fbx";
+        : "resource/model/lpsp_tpc_red_004.fbx";
     m_Model = ModelAni_Load(modelPath);
 
     if (m_Model)
@@ -115,6 +127,16 @@ void RemotePlayer::SetTeam(uint8_t teamId)
         m_Animator = new Animator();
         m_Animator->Init(m_Model);
     }
+
+    if (m_WeaponModel)
+    {
+        ModelRelease(m_WeaponModel);
+        m_WeaponModel = nullptr;
+    }
+    const char* weaponPath = (m_TeamId == PlayerTeam::BLUE)
+        ? "resource/model/m4_003.fbx"
+        : "resource/model/ak_002.fbx";
+    m_WeaponModel = ModelLoad(weaponPath, 1.0f);
 }
 
 void RemotePlayer::PushSnapshot(const NetPlayerState& state, double currentTime)
@@ -312,7 +334,7 @@ void RemotePlayer::ExtrapolateFrom(const RemoteSnapshot& latest, double dt)
 void RemotePlayer::Draw()
 {
     if (!m_IsActive || !m_Model) return;
-    
+
     XMMATRIX rotation = XMMatrixRotationY(m_Yaw + XM_PI);
     XMMATRIX translation = XMMatrixTranslation(
         m_RenderPosition.x,
@@ -320,11 +342,28 @@ void RemotePlayer::Draw()
         m_RenderPosition.z
     );
     XMMATRIX world = rotation * translation;
-    
+
     if (m_Animator)
     {
-        // ModelAni_Draw takes: MODEL_ANI*, XMMATRIX, Animator*, bool
         ModelAni_Draw(m_Model, world, m_Animator, true);
+
+        // Weapon attachment via "weapon" bone
+        if (m_WeaponModel && m_Model->BoneMapping.count("weapon"))
+        {
+            int boneIdx = m_Model->BoneMapping.at("weapon");
+            XMMATRIX weaponBone = XMLoadFloat4x4(&m_Animator->GetBoneGlobalMatrix(boneIdx));
+
+            XMMATRIX preRot  = XMMatrixRotationX(XMConvertToRadians(90.0f));
+            XMMATRIX postRot = XMMatrixRotationX(XMConvertToRadians(90.0f));
+
+            // Per-weapon offset (RED=ak, BLUE=m4)
+            XMMATRIX offset = (m_TeamId == PlayerTeam::BLUE)
+                ? XMMatrixTranslation(0.0f, 0.0f, 0.03f)   // m4
+                : XMMatrixTranslation(0.0f, 0.0f, 0.07f);  // ak
+
+            XMMATRIX weaponWorld = offset * postRot * weaponBone * preRot * world;
+            ModelDraw(m_WeaponModel, weaponWorld);
+        }
     }
 }
 

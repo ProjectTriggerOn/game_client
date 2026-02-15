@@ -28,6 +28,9 @@ public:
 
 	const std::vector<DirectX::XMFLOAT4X4>& GetFinalBoneMatrices() const;
 
+	// Model-space transform of a bone, for attaching things to it.
+	const DirectX::XMFLOAT4X4& GetBoneGlobalMatrix(int boneIndex) const;
+
 	int GetCurrentAnimationIndex() const { return m_CurrentAnimationIndex; }
 
 	using AnimationCallBack = std::function<void(const std::string&)>;
