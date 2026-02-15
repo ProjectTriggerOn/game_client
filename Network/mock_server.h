@@ -46,4 +46,8 @@ private:
 
     NetPlayerState m_PlayerState;
     InputCmd m_LastInputCmd;        // Most recent input from client
+    
+    // Holds IS_RELOADING for the full animation.
+    static constexpr double RELOAD_DURATION = 10.0;  // seconds
+    double m_ReloadTimer = 0.0;
 };
