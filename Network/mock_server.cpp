@@ -17,9 +17,10 @@ MockServer::~MockServer()
     Finalize();
 }
 
-void MockServer::Initialize(INetwork* pNetwork)
+void MockServer::Initialize(INetwork* pNetwork, CollisionWorld* pCollisionWorld)
 {
     m_pNetwork = pNetwork;
+    m_pCollisionWorld = pCollisionWorld;
     m_Accumulator = 0.0;
     m_ServerTime = 0.0;
     m_CurrentTick = 0;
@@ -152,6 +153,7 @@ void MockServer::SimulatePhysics()
     constexpr float JUMP_VELOCITY  = 8.0f;
     
     bool isGrounded = (m_PlayerState.stateFlags & NetStateFlags::IS_GROUNDED) != 0;
+    bool wasGroundedAtStart = isGrounded;
     
     // 1. Target velocity from input
     float yaw = m_LastInputCmd.yaw;
@@ -226,7 +228,7 @@ void MockServer::SimulatePhysics()
     }
     
     // 3. Gravity, only if airborne at the start of the tick
-    if (!isGrounded)
+    if (!wasGroundedAtStart)
     {
         m_PlayerState.velocity.y -= GRAVITY * dt;
     }
@@ -236,15 +238,34 @@ void MockServer::SimulatePhysics()
     m_PlayerState.position.z += m_PlayerState.velocity.z * dt;
     m_PlayerState.position.y += m_PlayerState.velocity.y * dt;
     
-    // ========================================================================
-    // STEP 5: Floor Collision (y = 0)
-    // ========================================================================
-    if (m_PlayerState.position.y <= 0.0f)
+    // 5. Capsule vs world AABBs
+    if (m_pCollisionWorld)
     {
-        m_PlayerState.position.y = 0.0f;
-        m_PlayerState.velocity.y = 0.0f;
-        m_PlayerState.stateFlags |= NetStateFlags::IS_GROUNDED;
-        m_PlayerState.stateFlags &= ~NetStateFlags::IS_JUMPING;
+        auto result = m_pCollisionWorld->ResolveCapsule(
+            m_PlayerState.position, PLAYER_HEIGHT, CAPSULE_RADIUS,
+            m_PlayerState.velocity);
+        m_PlayerState.position = result.position;
+        m_PlayerState.velocity = result.velocity;
+        if (result.isGrounded)
+        {
+            m_PlayerState.stateFlags |= NetStateFlags::IS_GROUNDED;
+            m_PlayerState.stateFlags &= ~NetStateFlags::IS_JUMPING;
+        }
+        else
+        {
+            m_PlayerState.stateFlags &= ~NetStateFlags::IS_GROUNDED;
+        }
+    }
+    else
+    {
+        // No collision world: floor at y = 0
+        if (m_PlayerState.position.y <= 0.0f)
+        {
+            m_PlayerState.position.y = 0.0f;
+            m_PlayerState.velocity.y = 0.0f;
+            m_PlayerState.stateFlags |= NetStateFlags::IS_GROUNDED;
+            m_PlayerState.stateFlags &= ~NetStateFlags::IS_JUMPING;
+        }
     }
 }
 

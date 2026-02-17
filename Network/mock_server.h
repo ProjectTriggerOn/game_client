@@ -4,6 +4,7 @@
 // GameServer's rules so offline play has the same scoring and combat.
 
 #include "net_common.h"
+#include "collision_world.h"
 
 class INetwork;
 
@@ -16,7 +17,7 @@ public:
     MockServer();
     ~MockServer();
 
-    void Initialize(INetwork* pNetwork);
+    void Initialize(INetwork* pNetwork, CollisionWorld* pCollisionWorld = nullptr);
     void Finalize();
 
     // Every render frame; runs as many fixed ticks as have accumulated.
@@ -50,4 +51,10 @@ private:
     // Holds IS_RELOADING for the full animation.
     static constexpr double RELOAD_DURATION = 10.0;  // seconds
     double m_ReloadTimer = 0.0;
+
+    CollisionWorld* m_pCollisionWorld = nullptr;
+
+    // Player collision parameters (must match Player_Fps)
+    static constexpr float PLAYER_HEIGHT = 2.0f;
+    static constexpr float CAPSULE_RADIUS = 0.5f;
 };
