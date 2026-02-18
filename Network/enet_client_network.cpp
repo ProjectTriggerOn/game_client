@@ -195,6 +195,20 @@ size_t ENetClientNetwork::GetSnapshotQueueSize() const
     return m_SnapshotQueue.size();
 }
 
+uint32_t ENetClientNetwork::GetRTT() const
+{
+    if (m_pServerPeer && m_IsConnected)
+        return m_pServerPeer->roundTripTime;
+    return 0;
+}
+
+uint32_t ENetClientNetwork::GetPacketLoss() const
+{
+    if (m_pServerPeer && m_IsConnected)
+        return m_pServerPeer->packetLoss;  // ENet: fixed-point, /65536 for fraction
+    return 0;
+}
+
 // Server-side half of INetwork: no-ops on the client.
 bool ENetClientNetwork::ReceiveInputCmd(InputCmd&) { return false; }
 size_t ENetClientNetwork::GetInputQueueSize() const { return 0; }
