@@ -1,54 +1,66 @@
 #pragma once
-//=============================================================================
-// map_colliders.h
-//
-// Shared map collider definitions.
-// This file is used by BOTH client and server — keep in sync!
-// No DirectXMath dependency — pure C structs.
-//=============================================================================
+// Compile-time grid layout; tools/map_convert.cpp turns it into
+// resource/maps/default.map. Also used by the server, so keep the two in sync.
+// Pure C structs, no DirectXMath. MAP_GRID (1 = block, 0 = empty) is the cube
+// layout; MAP_COLLIDERS holds the merged AABBs for physics and hitscan.
 
-// Object categories
-enum MapCategory
+static const int MAP_GRID_ROWS    = 20;
+static const int MAP_GRID_COLS    = 20;
+static const int MAP_BLOCK_HEIGHT = 4;      // cubes stacked per obstacle cell
+static const float MAP_OFFSET_X   = -10.0f; // world X offset (center the grid)
+static const float MAP_OFFSET_Z   = -10.0f; // world Z offset (center the grid)
+
+static const int MAP_GRID[MAP_GRID_ROWS][MAP_GRID_COLS] =
 {
-	MAP_GROUND = 0,   // Ground plane — rendered as MeshField, has AABB
-	MAP_CUBE   = 1,   // Cube block — rendered with Cube_Draw, AABB from position
-	MAP_WALL   = 2,   // Invisible wall — AABB only, no rendering
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,1,1,1,0,0,0,0,1,1,1,0,0,0,0,0},
+	{0,0,0,0,0,1,1,1,0,0,0,0,1,1,1,0,0,0,0,0},
+	{0,0,0,0,0,1,1,1,0,0,0,0,1,1,1,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,1,1,1,0,0,0,0,1,1,1,0,0,0,0,0},
+	{0,0,0,0,0,1,1,1,0,0,0,0,1,1,1,0,0,0,0,0},
+	{0,0,0,0,0,1,1,1,0,0,0,0,1,1,1,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
 };
 
-// Collider definition
-// For MAP_CUBE: AABB is auto-computed from position (±0.5 unit cube)
-// For MAP_GROUND / MAP_WALL: AABB is specified explicitly via min/max
+// Collider definition (physics / hitscan)
 struct MapColliderDef
 {
-	int   category;
-	float posX, posY, posZ;     // position (used for cube rendering & AABB center)
-	float minX, minY, minZ;     // AABB min (explicit, ignored for MAP_CUBE)
-	float maxX, maxY, maxZ;     // AABB max (explicit, ignored for MAP_CUBE)
-	bool  isGround;             // true = player can land on this surface
+	float minX, minY, minZ;
+	float maxX, maxY, maxZ;
+	bool  isGround;
 };
 
-// ============================================================================
-// MAP DATA — Add new colliders here!
-// ============================================================================
+// Manually merged AABBs. Grid cell (row, col) maps to world
+// X = col + MAP_OFFSET_X, Z = row + MAP_OFFSET_Z, so a group (r1,c1)-(r2,c2)
+// becomes min = (c1-10, 0, r1-10), max = (c2+1-10, 4, r2+1-10).
 static const MapColliderDef MAP_COLLIDERS[] =
 {
-	// === Ground ===
-	//  cat       pos(x,y,z)           AABB min                  AABB max               ground
-	{ MAP_GROUND, 0,0,0,    -128.0f,-1.0f,-128.0f,   128.0f, 0.0f, 128.0f,   true  },
+	//  AABB min                  AABB max                ground
 
-	// === Cube Blocks (AABB auto = pos ± 0.5) ===
-	// y=0.5 → AABB [0,1] (sits on ground)  |  y=1.5 → AABB [1,2] (second layer)
-	//  cat       pos(x,y,z)           (min/max ignored for cubes)                       ground
-	{ MAP_CUBE,   7.5f, 0.5f, 7.5f,   0,0,0, 0,0,0,                                    true  },
-	{ MAP_CUBE,   7.5f, 0.5f, 8.5f,   0,0,0, 0,0,0,                                    true  },
-	{ MAP_CUBE,   8.5f, 0.5f, 7.5f,   0,0,0, 0,0,0,                                    true  },
-	{ MAP_CUBE,   8.5f, 0.5f, 8.5f,   0,0,0, 0,0,0,                                    true  },
-	{ MAP_CUBE,   7.5f, 1.5f, 7.5f,   0,0,0, 0,0,0,                                    true  },
-	{ MAP_CUBE,   8.5f, 1.5f, 7.5f,   0,0,0, 0,0,0,                                    true  },
+	// --- Ground plane ---
+	{ -128.0f,-1.0f,-128.0f,   128.0f, 0.0f, 128.0f,   true  },
 
-	// === Invisible Walls (map boundary) ===
-	//  cat       pos(unused)          AABB min                  AABB max               ground
-	// (Add map boundary walls here if needed)
+	// --- Interior blocks (3x3 each, height 4) ---
+	// Block A: rows 5-7, cols 5-7
+	{  -5.0f, 0.0f, -5.0f,    -2.0f, 4.0f, -2.0f,      true  },
+	// Block B: rows 5-7, cols 12-14
+	{   2.0f, 0.0f, -5.0f,     5.0f, 4.0f, -2.0f,      true  },
+	// Block C: rows 12-14, cols 5-7
+	{  -5.0f, 0.0f,  2.0f,    -2.0f, 4.0f,  5.0f,      true  },
+	// Block D: rows 12-14, cols 12-14
+	{   2.0f, 0.0f,  2.0f,     5.0f, 4.0f,  5.0f,      true  },
 };
 
 static const int MAP_COLLIDER_COUNT = sizeof(MAP_COLLIDERS) / sizeof(MAP_COLLIDERS[0]);
