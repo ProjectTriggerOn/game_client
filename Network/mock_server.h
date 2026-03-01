@@ -38,23 +38,41 @@ private:
 
     void BroadcastSnapshot();
 
+    // Fire-rate gating + hitscan.
+    void ProcessFiring();
+
 private:
     INetwork* m_pNetwork;
-    
+
     double m_Accumulator;           // time not yet consumed by a tick
     double m_ServerTime;
     uint32_t m_CurrentTick;
 
     NetPlayerState m_PlayerState;
     InputCmd m_LastInputCmd;        // Most recent input from client
-    
+
     // Holds IS_RELOADING for the full animation.
     static constexpr double RELOAD_DURATION = 10.0;  // seconds
     double m_ReloadTimer = 0.0;
 
     CollisionWorld* m_pCollisionWorld = nullptr;
 
+    // Remote bot player (standalone, not mirrored)
+    NetPlayerState m_RemotePlayerState{};
+    uint8_t  m_RemoteHealth = 200;
+    double   m_RemoteRespawnTimer = 0.0;
+
+    // Local player combat state
+    double   m_FireTimer = 0.0;
+    uint16_t m_FireCounter = 0;
+
     // Player collision parameters (must match Player_Fps)
     static constexpr float PLAYER_HEIGHT = 1.6f;
     static constexpr float CAPSULE_RADIUS = 0.3f;
+
+    // Weapon parameters (local player = RED team)
+    static constexpr double RED_RPM = 600.0;
+    static constexpr uint8_t RED_DAMAGE = 34;
+    static constexpr uint8_t MAX_HEALTH = 200;
+    static constexpr double RESPAWN_TIME = 2.0;
 };
