@@ -11,6 +11,17 @@
 #include "player_state_mechine.h"
 #include "net_common.h"
 
+// One tick of input and the physics state it produced, kept for re-simulation.
+struct InputHistoryEntry
+{
+	InputCmd cmd;                      // As sent to the server
+	float worldInputX;                 // World-space input X (for replay)
+	float worldInputZ;                 // World-space input Z (for replay)
+	DirectX::XMFLOAT3 position;        // Resulting position after physics
+	DirectX::XMFLOAT3 velocity;        // Resulting velocity after physics
+	uint32_t stateFlags;               // State flags (grounded, jumping, etc.)
+};
+
 class Player_Fps
 {
 public:
@@ -73,6 +84,12 @@ private:
 	const char* m_CorrectionMode;
 	float m_CorrectionError;
 	uint32_t m_LastServerTick;
+
+	static constexpr int INPUT_HISTORY_SIZE = 10;  // 312.5ms @ 32Hz
+	InputHistoryEntry m_InputHistory[INPUT_HISTORY_SIZE];
+	int m_InputHistoryHead;            // Next write index (circular buffer)
+	int m_InputHistoryCount;           // Current number of valid entries
+	uint32_t m_CurrentClientTick;      // Client-side tick counter (synced with server)
 	
 	DirectX::XMFLOAT3 m_ModelFront;
 	DirectX::XMFLOAT3 m_MoveDir;
@@ -107,4 +124,11 @@ private:
 	MODEL_ANI* m_Model;
 	Animator* m_Animator;
 	PlayerStateMachine* m_StateMachine;
+
+	void RecordInputHistory(const InputCmd& cmd, float worldInputX, float worldInputZ);
+	InputHistoryEntry* FindHistoryEntry(uint32_t tickId);
+	void ClearInputHistory();
+	uint32_t GetStateFlags() const;
+	void ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t buttons, float dt);
+	void ResimulateFromTick(uint32_t serverTick);
 };
