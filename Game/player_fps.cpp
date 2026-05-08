@@ -491,6 +491,9 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 	if (m_CurrentClientTick == 0)
 	{
 		m_CurrentClientTick = serverState.tickId;
+		// History built before the first snapshot is in the pre-sync tick
+		// domain, so server acks can never match it.
+		ClearInputHistory();
 	}
 	else
 	{
@@ -539,9 +542,10 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 	}
 	else if (error > RESIM_THRESHOLD)
 	{
-		// ===== RE-SIMULATION =====
-		// Find history entry for server tick
-		InputHistoryEntry* serverEntry = FindHistoryEntry(serverState.tickId);
+		// lastProcessedInputTick is in our cmd.tickId domain (serverState.tickId is
+		// the server's own counter), so it is the only key that can match.
+		const uint32_t ackTick = serverState.lastProcessedInputTick;
+		InputHistoryEntry* serverEntry = (ackTick != 0) ? FindHistoryEntry(ackTick) : nullptr;
 
 		if (!serverEntry)
 		{
@@ -563,17 +567,23 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 				"histCount=%d histRange=[%u..%u] requestedTick=%u "
 				"renderOffsetBefore=(%.2f,%.2f,%.2f) clientIsJump=%d serverGrounded=%d",
 				m_CurrentClientTick, serverState.tickId, error, dx, dy, dz,
-				m_InputHistoryCount, oldestTick, newestTick, serverState.tickId,
+				m_InputHistoryCount, oldestTick, newestTick, ackTick,
 				m_RenderOffset.x, m_RenderOffset.y, m_RenderOffset.z,
 				(int)m_isJump,
 				(int)((serverState.stateFlags & NetStateFlags::IS_GROUNDED) != 0));
 
-			// Tick not in history (too old or missing)
-			// Fall back to old soft correction behavior
-			m_CorrectionMode = "SOFT";
-			m_RenderOffset.x += m_Position.x - serverState.position.x;
-			m_RenderOffset.y += m_Position.y - serverState.position.y;
-			m_RenderOffset.z += m_Position.z - serverState.position.z;
+			// History miss (cmd too old, dropped, or the first snapshot): align to
+			// the server and smooth via the render offset, like RESIM below but
+			// with nothing to replay from.
+			DirectX::XMFLOAT3 originalPredictedPos = m_Position;
+			m_Position    = serverState.position;
+			m_Velocity    = serverState.velocity;
+			m_isJump      = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
+			// Assigned, not added, so the offset can't grow across consecutive misses.
+			m_RenderOffset.x = originalPredictedPos.x - m_Position.x;
+			m_RenderOffset.y = originalPredictedPos.y - m_Position.y;
+			m_RenderOffset.z = originalPredictedPos.z - m_Position.z;
+			m_CorrectionMode = "SOFT";  // keep the literal: debug_log filters key off it
 		}
 		else
 		{
@@ -587,11 +597,10 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 			m_Velocity = serverState.velocity;
 			m_isJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
 
-			// Re-simulate all ticks from server tick to current tick
-			ResimulateFromTick(serverState.tickId);
+			ResimulateFromTick(ackTick);
 
-			// Verify re-simulation quality: check server tick position after re-sim
-			InputHistoryEntry* verifyEntry = FindHistoryEntry(serverState.tickId);
+			// Report the post-resim error at the ack tick; near zero if physics is deterministic.
+			InputHistoryEntry* verifyEntry = FindHistoryEntry(ackTick);
 			if (verifyEntry)
 			{
 				float vdx = verifyEntry->position.x - serverState.position.x;

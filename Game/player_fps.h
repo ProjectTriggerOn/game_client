@@ -67,6 +67,10 @@ public:
 	int GetAmmo()        const { return m_Ammo; }
 	int GetAmmoReserve() const { return m_AmmoReserve; }
 
+	// InputProducer stamps outgoing cmd.tickId with this so it matches the
+	// tickIds in m_InputHistory that RESIM looks up.
+	uint32_t GetClientTick() const { return m_CurrentClientTick; }
+
 	// Debug info
 	const char* GetCorrectionMode() const { return m_CorrectionMode; }
 	float GetCorrectionError() const { return m_CorrectionError; }

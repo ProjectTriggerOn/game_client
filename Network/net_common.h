@@ -40,18 +40,20 @@ constexpr uint32_t IS_INSPECTING = 1 << 7;
 } // namespace NetStateFlags
 
 struct NetPlayerState {
-  uint32_t tickId;            // Server tick when this state was computed
-  DirectX::XMFLOAT3 position; // World position (server authoritative)
-  DirectX::XMFLOAT3 velocity; // Current velocity
-  float yaw;                  // Camera yaw
-  float pitch;                // Camera pitch
-  uint32_t stateFlags;        // Bitfield of StateFlags
-  uint8_t  health;            // 0-200, server authoritative
-  uint8_t  hitByPlayerId;     // 0xFF = no hit, else attacker ID
-  uint16_t fireCounter;       // Server-tracked fire count
-  uint8_t  ammo;              // Magazine ammo (0-30)
-  uint8_t  ammoReserve;       // Reserve ammo (0-90)
-  uint8_t  pad[2];            // pad to 4-byte alignment
+  uint32_t tickId;                 // Server tick when this state was computed
+  uint32_t lastProcessedInputTick; // Last cmd.tickId server processed for this player
+                                   //   (0 = none yet); keys the client's input history.
+  DirectX::XMFLOAT3 position;      // World position (server authoritative)
+  DirectX::XMFLOAT3 velocity;      // Current velocity
+  float yaw;                       // Camera yaw
+  float pitch;                     // Camera pitch
+  uint32_t stateFlags;             // Bitfield of NetStateFlags
+  uint8_t  health;                 // 0-200, server authoritative
+  uint8_t  hitByPlayerId;          // 0xFF = no hit, else attacker ID
+  uint16_t fireCounter;            // Server-tracked fire count
+  uint8_t  ammo;                   // Magazine ammo (0-30)
+  uint8_t  ammoReserve;            // Reserve ammo (0-90)
+  uint8_t  pad[2];                 // pad to 4-byte alignment
 };
 
 static constexpr uint8_t MAX_PLAYERS = 4;
@@ -106,7 +108,7 @@ struct NetworkDebugInfo {
 // Wire size guards. If one fires, the layout changed and the server must change too.
 static_assert(sizeof(InputCmd) == 24,
               "InputCmd size changed - update network serialization");
-static_assert(sizeof(NetPlayerState) == 48,
+static_assert(sizeof(NetPlayerState) == 52,
               "NetPlayerState size changed - update network serialization");
-static_assert(sizeof(RemotePlayerEntry) == 52,
+static_assert(sizeof(RemotePlayerEntry) == 56,
               "RemotePlayerEntry size changed - update network serialization");
