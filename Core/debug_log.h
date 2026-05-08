@@ -1,0 +1,18 @@
+#pragma once
+// File-only diagnostic logger for client-side prediction (corrections, jump
+// timing, state mismatch). Configured by [debug] in config.toml; no-op when
+// disabled. Main thread only.
+
+void DebugLog_Initialize();
+void DebugLog_Finalize();
+
+bool  DebugLog_IsEnabled();
+float DebugLog_GetErrorThreshold();
+bool  DebugLog_LogEveryCorrection();
+bool  DebugLog_LogJumpEvents();
+bool  DebugLog_LogSoftModeState();
+int   DebugLog_GetSoftStateIntervalTicks();
+
+// printf-style; line is prefixed with "[HH:MM:SS.mmm][TAG] " and flushed.
+// No-op when disabled, so callers may invoke unconditionally.
+void DebugLog_Printf(const char* tag, const char* fmt, ...);

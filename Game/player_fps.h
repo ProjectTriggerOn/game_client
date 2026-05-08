@@ -87,6 +87,7 @@ private:
 	int m_InputHistoryHead;            // Next write index (circular buffer)
 	int m_InputHistoryCount;           // Current number of valid entries
 	uint32_t m_CurrentClientTick;      // Client-side tick counter (synced with server)
+	bool m_InResimulation;             // suppresses debug logs during ResimulateFromTick
 	
 	DirectX::XMFLOAT3 m_ModelFront;
 	DirectX::XMFLOAT3 m_MoveDir;
