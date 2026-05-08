@@ -71,6 +71,9 @@ void Mouse_SetVisible(bool visible);
 // �}�E�X����̂��߂̃E�B���h�E���b�Z�[�W�v���V�[�W���t�b�N�֐�
 void Mouse_ProcessMessage(UINT message, WPARAM wParam, LPARAM lParam);
 
+// Re-clips the cursor to the client area. Only acts in relative mode with focus.
+void Mouse_RefreshClipRect(void);
+
 
 // �������@
 //
