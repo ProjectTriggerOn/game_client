@@ -4,9 +4,6 @@
 
 #include "animator.h"
 
-//=============================================================================
-// Player State / Weapon State Enums
-//=============================================================================
 enum class PlayerState
 {
 	IDLE,
@@ -28,15 +25,9 @@ enum class WeaponState
 	TAKING_OUT,
 };
 
-//=============================================================================
-// ToString Helpers
-//=============================================================================
 const char* PlayerStateToString(PlayerState state);
 const char* WeaponStateToString(WeaponState state);
 
-//=============================================================================
-// AnimConfig — Maps a state to its animation index, loop flag, blend time
-//=============================================================================
 struct AnimConfig
 {
 	int   animIndex;
@@ -44,10 +35,7 @@ struct AnimConfig
 	float blendTime;
 };
 
-//=============================================================================
-// AutoTransition — When a one-shot animation reaches a progress threshold,
-//                  the weapon state automatically transitions to nextState.
-//=============================================================================
+// A one-shot animation past progressThreshold moves the weapon state to nextState.
 struct AutoTransition
 {
 	float       progressThreshold;
@@ -55,9 +43,6 @@ struct AutoTransition
 	bool        requireNotBlending;  // extra condition: only transition when not blending
 };
 
-//=============================================================================
-// PlayerStateMachine
-//=============================================================================
 class PlayerStateMachine
 {
 
@@ -65,7 +50,7 @@ private:
 	PlayerState m_PlayerState;
 	WeaponState m_WeaponState;
 
-	//---- Data Tables (populated once in constructor) ----
+	// Populated once in the constructor.
 	std::unordered_map<PlayerState, AnimConfig>     m_PlayerAnimTable;
 	std::unordered_map<WeaponState, AnimConfig>     m_WeaponAnimTable;
 	std::unordered_map<WeaponState, AutoTransition> m_AutoTransitions;

@@ -38,8 +38,6 @@ void InfiniteGrid_Finalize()
     }
 }
 
-// ===================== 绘制 ========================
-
 void InfiniteGrid_Draw()
 {
     if (!g_isInited) return;

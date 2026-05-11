@@ -150,10 +150,8 @@ void InputProducer::SampleInput()
 InputCmd InputProducer::BuildInputCmd() const
 {
     InputCmd cmd;
-    // Stamp with player_fps's m_CurrentClientTick so the cmd.tickId we send is
-    // in the same domain as Player_Fps::m_InputHistory.cmd.tickId. The server
-    // echoes this value back as NetPlayerState.lastProcessedInputTick so the
-    // client can find the matching history entry for RESIM.
+    // Same tick domain as PlayerFps's input history. The server echoes it as
+    // lastProcessedInputTick so the client can find the entry to resimulate.
     cmd.tickId = Game_GetClientTick();
     cmd.moveAxisX = m_MoveAxisX;
     cmd.moveAxisY = m_MoveAxisY;

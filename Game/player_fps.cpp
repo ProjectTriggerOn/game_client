@@ -14,7 +14,7 @@
 
 using namespace DirectX;
 
-Player_Fps::Player_Fps()
+PlayerFps::PlayerFps()
 	: m_Position({ 0,0,0 })
 	, m_Velocity({ 0,0,0 })
 	, m_RenderOffset({ 0,0,0 })
@@ -30,7 +30,7 @@ Player_Fps::Player_Fps()
 	, m_CamRelativePos({ 0.0f, 0.0f,0.3f })
 	, m_Height(1.6f)
 	, m_CapsuleRadius(0.3f)
-	, m_isJump(false)
+	, m_IsJump(false)
 	, m_JumpPending(false)
 	, m_pCollisionWorld(nullptr)
 	, m_PhysicsAccumulator(0.0)
@@ -52,12 +52,12 @@ Player_Fps::Player_Fps()
 {
 }
 
-Player_Fps::~Player_Fps()
+PlayerFps::~PlayerFps()
 {
 	Finalize();
 }
 
-void Player_Fps::Initialize(const DirectX::XMFLOAT3& position, const DirectX::XMFLOAT3& front,
+void PlayerFps::Initialize(const DirectX::XMFLOAT3& position, const DirectX::XMFLOAT3& front,
                             CollisionWorld* pCollisionWorld)
 {
 	m_Position = position;
@@ -91,7 +91,7 @@ void Player_Fps::Initialize(const DirectX::XMFLOAT3& position, const DirectX::XM
 	}
 }
 
-void Player_Fps::Finalize()
+void PlayerFps::Finalize()
 {
 	if (m_Animator)
 	{
@@ -105,7 +105,7 @@ void Player_Fps::Finalize()
 	}
 }
 
-void Player_Fps::SetTeam(uint8_t teamId)
+void PlayerFps::SetTeam(uint8_t teamId)
 {
 	if (teamId == m_TeamId) return;
 	m_TeamId = teamId;
@@ -133,7 +133,7 @@ void Player_Fps::SetTeam(uint8_t teamId)
 	}
 }
 
-void Player_Fps::Update(double elapsed_time)
+void PlayerFps::Update(double elapsed_time)
 {
 	const float frameDt = static_cast<float>(elapsed_time);
 
@@ -387,7 +387,7 @@ if (KeyLogger_IsTrigger(KK_R))
 
 }
 
-void Player_Fps::Draw()
+void PlayerFps::Draw()
 {
 	if (!m_Model) return;
 
@@ -424,28 +424,28 @@ void Player_Fps::Draw()
 	ModelAni_Draw(m_Model, world, m_Animator, true);
 }
 
-const DirectX::XMFLOAT3& Player_Fps::GetPosition() const
+const DirectX::XMFLOAT3& PlayerFps::GetPosition() const
 {
 	return m_Position;
 }
 
-const DirectX::XMFLOAT3& Player_Fps::GetFront() const
+const DirectX::XMFLOAT3& PlayerFps::GetFront() const
 {
 	return m_ModelFront;
 }
 
-void Player_Fps::SetPosition(const DirectX::XMFLOAT3& position)
+void PlayerFps::SetPosition(const DirectX::XMFLOAT3& position)
 {
 	m_Position = position;
 }
 
-void Player_Fps::SetVelocity(const DirectX::XMFLOAT3& velocity)
+void PlayerFps::SetVelocity(const DirectX::XMFLOAT3& velocity)
 {
 	m_Velocity = velocity;
 }
 
 // Lerp between the last two physics ticks plus the decaying correction offset.
-DirectX::XMFLOAT3 Player_Fps::GetRenderPosition() const
+DirectX::XMFLOAT3 PlayerFps::GetRenderPosition() const
 {
 	float a = m_PhysicsAlpha;
 	return {
@@ -457,7 +457,7 @@ DirectX::XMFLOAT3 Player_Fps::GetRenderPosition() const
 
 // Reconcile with a server snapshot: re-simulate from the acked input on a
 // moderate error, teleport on a large one, otherwise leave prediction alone.
-void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
+void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 {
 	if (serverState.tickId <= m_LastServerTick && m_LastServerTick != 0)
 		return;
@@ -482,7 +482,7 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 				"clientIsJump=%d serverGrounded=%d",
 				m_CurrentClientTick, serverState.tickId, perr,
 				m_RenderOffset.x, m_RenderOffset.y, m_RenderOffset.z,
-				(int)m_isJump,
+				(int)m_IsJump,
 				(int)((serverState.stateFlags & NetStateFlags::IS_GROUNDED) != 0));
 		}
 	}
@@ -536,7 +536,7 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 		m_PrevPhysicsPosition = serverState.position;
 		m_Velocity = serverState.velocity;
 		m_RenderOffset = { 0.0f, 0.0f, 0.0f };
-		m_isJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
+		m_IsJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
 
 		ClearInputHistory();
 	}
@@ -569,7 +569,7 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 				m_CurrentClientTick, serverState.tickId, error, dx, dy, dz,
 				m_InputHistoryCount, oldestTick, newestTick, ackTick,
 				m_RenderOffset.x, m_RenderOffset.y, m_RenderOffset.z,
-				(int)m_isJump,
+				(int)m_IsJump,
 				(int)((serverState.stateFlags & NetStateFlags::IS_GROUNDED) != 0));
 
 			// History miss (cmd too old, dropped, or the first snapshot): align to
@@ -578,7 +578,7 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 			DirectX::XMFLOAT3 originalPredictedPos = m_Position;
 			m_Position    = serverState.position;
 			m_Velocity    = serverState.velocity;
-			m_isJump      = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
+			m_IsJump      = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
 			// Assigned, not added, so the offset can't grow across consecutive misses.
 			m_RenderOffset.x = originalPredictedPos.x - m_Position.x;
 			m_RenderOffset.y = originalPredictedPos.y - m_Position.y;
@@ -595,7 +595,7 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 
 			m_Position = serverState.position;
 			m_Velocity = serverState.velocity;
-			m_isJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
+			m_IsJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
 
 			ResimulateFromTick(ackTick);
 
@@ -632,7 +632,7 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 	{
 		const char* nowMode = m_CorrectionMode ? m_CorrectionMode : "NONE";
 		bool serverGrounded = (serverState.stateFlags & NetStateFlags::IS_GROUNDED) != 0;
-		bool clientAirborne = m_isJump;
+		bool clientAirborne = m_IsJump;
 
 		if (strcmp(prevMode, nowMode) != 0)
 		{
@@ -651,9 +651,9 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 				(int)clientAirborne, (int)serverGrounded);
 		}
 
-		// Grounded-state mismatch is the primary suspect for "jump fails / lags".
-		// Local prediction needs !m_isJump (grounded) to apply jump impulse;
-		// server needs IS_GROUNDED to accept JUMP bit.
+		// Grounded-state mismatch is the main suspect when jumps fail or lag: the
+		// client predicts a jump only when !m_IsJump, the server accepts JUMP only
+		// when IS_GROUNDED.
 		if (clientAirborne == serverGrounded)
 		{
 			DebugLog_Printf("CORR",
@@ -683,7 +683,7 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 		m_PrevPhysicsPosition = serverState.position;
 		m_Velocity = serverState.velocity;
 		m_RenderOffset = { 0.0f, 0.0f, 0.0f };
-		m_isJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
+		m_IsJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
 
 		// Face toward world center (0, 0, 0)
 		float dx = 0.0f - serverState.position.x;
@@ -713,7 +713,7 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 	}
 }
 
-AABB Player_Fps::GetAABB() const
+AABB PlayerFps::GetAABB() const
 {
 	return {
 		{m_Position.x - 1.0f, m_Position.y, m_Position.z - 1.0f },
@@ -721,7 +721,7 @@ AABB Player_Fps::GetAABB() const
 	};
 }
 
-Capsule Player_Fps::GetCapsule() const
+Capsule PlayerFps::GetCapsule() const
 {
 	return {
 		{ m_Position.x, m_Position.y + m_CapsuleRadius, m_Position.z },
@@ -730,17 +730,17 @@ Capsule Player_Fps::GetCapsule() const
 	};
 }
 
-void Player_Fps::SetHeight(float height)
+void PlayerFps::SetHeight(float height)
 {
 	m_Height = height;
 }
 
-float Player_Fps::GetHeight() const
+float PlayerFps::GetHeight() const
 {
 	return m_Height;
 }
 
-DirectX::XMFLOAT3 Player_Fps::GetEyePosition() const
+DirectX::XMFLOAT3 PlayerFps::GetEyePosition() const
 {
 	// Use interpolated position for smooth camera
 	float a = m_PhysicsAlpha;
@@ -751,17 +751,17 @@ DirectX::XMFLOAT3 Player_Fps::GetEyePosition() const
 	return eyePos;
 }
 
-std::string Player_Fps::GetPlayerState() const
+std::string PlayerFps::GetPlayerState() const
 {
 	return PlayerStateToString(m_StateMachine->GetPlayerState());
 }
 
-std::string Player_Fps::GetWeaponState() const
+std::string PlayerFps::GetWeaponState() const
 {
 	return WeaponStateToString(m_StateMachine->GetWeaponState());
 }
 
-std::string Player_Fps::GetCurrentAniName() const
+std::string PlayerFps::GetCurrentAniName() const
 {
 	if (m_Model && m_Animator)
 	{
@@ -774,7 +774,7 @@ std::string Player_Fps::GetCurrentAniName() const
 	return "No Animation";
 }
 
-float Player_Fps::GetCurrentAniDuration() const
+float PlayerFps::GetCurrentAniDuration() const
 {
 	if (m_Model && m_Animator)
 	{
@@ -787,7 +787,7 @@ float Player_Fps::GetCurrentAniDuration() const
 	return 0.0f;
 }
 
-float Player_Fps::GetCurrentAniProgress() const
+float PlayerFps::GetCurrentAniProgress() const
 {
 	if (m_Animator)
 	{
@@ -798,7 +798,7 @@ float Player_Fps::GetCurrentAniProgress() const
 
 // Input history and re-simulation for prediction reconciliation.
 
-void Player_Fps::RecordInputHistory(const InputCmd& cmd, float worldInputX, float worldInputZ)
+void PlayerFps::RecordInputHistory(const InputCmd& cmd, float worldInputX, float worldInputZ)
 {
 	InputHistoryEntry& entry = m_InputHistory[m_InputHistoryHead];
 	entry.cmd = cmd;
@@ -814,7 +814,7 @@ void Player_Fps::RecordInputHistory(const InputCmd& cmd, float worldInputX, floa
 		m_InputHistoryCount++;
 }
 
-InputHistoryEntry* Player_Fps::FindHistoryEntry(uint32_t tickId)
+InputHistoryEntry* PlayerFps::FindHistoryEntry(uint32_t tickId)
 {
 	// Linear search; the buffer is tiny.
 	for (int i = 0; i < m_InputHistoryCount; i++)
@@ -828,23 +828,23 @@ InputHistoryEntry* Player_Fps::FindHistoryEntry(uint32_t tickId)
 	return nullptr;
 }
 
-void Player_Fps::ClearInputHistory()
+void PlayerFps::ClearInputHistory()
 {
 	m_InputHistoryHead = 0;
 	m_InputHistoryCount = 0;
 }
 
-uint32_t Player_Fps::GetStateFlags() const
+uint32_t PlayerFps::GetStateFlags() const
 {
 	uint32_t flags = 0;
-	if (m_isJump)
+	if (m_IsJump)
 		flags |= NetStateFlags::IS_JUMPING;
-	if (!m_isJump)
+	if (!m_IsJump)
 		flags |= NetStateFlags::IS_GROUNDED;
 	return flags;
 }
 
-void Player_Fps::ResimulateFromTick(uint32_t serverTick)
+void PlayerFps::ResimulateFromTick(uint32_t serverTick)
 {
 	// Replay serverTick+1 .. m_CurrentClientTick from history.
 	const float dt = static_cast<float>(TICK_DURATION);
@@ -868,7 +868,7 @@ void Player_Fps::ResimulateFromTick(uint32_t serverTick)
 	m_InResimulation = false;
 }
 
-void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t buttons, float dt)
+void PlayerFps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t buttons, float dt)
 {
 	// ========================================================================
 	// Movement parameters (match server)
@@ -891,7 +891,7 @@ void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t
 	float targetVelX = inputX * maxSpeed;
 	float targetVelZ = inputZ * maxSpeed;
 
-	if (!m_isJump)  // Grounded
+	if (!m_IsJump)  // Grounded
 	{
 		float accelStep = GROUND_ACCEL * dt;
 
@@ -915,7 +915,7 @@ void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t
 				DebugLog_Printf("PHYS", "LOCAL_PREDICT_JUMP cTick=%u", m_CurrentClientTick);
 			}
 			m_Velocity.y = JUMP_VELOCITY;
-			m_isJump = true;
+			m_IsJump = true;
 			m_JumpPending = false;
 		}
 		else if (!m_InResimulation && jumpPressed && DebugLog_IsEnabled() && DebugLog_LogJumpEvents())
@@ -933,7 +933,7 @@ void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t
 		if (!m_InResimulation && jumpPressed && DebugLog_IsEnabled() && DebugLog_LogJumpEvents())
 		{
 			DebugLog_Printf("PHYS",
-				"LOCAL_REJECT_AIRBORNE cTick=%u m_isJump=1 (client thinks airborne)",
+				"LOCAL_REJECT_AIRBORNE cTick=%u m_IsJump=1 (client thinks airborne)",
 				m_CurrentClientTick);
 		}
 
@@ -968,9 +968,9 @@ void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t
 		m_Position = result.position;
 		m_Velocity = result.velocity;
 		if (result.isGrounded)
-			m_isJump = false;
+			m_IsJump = false;
 		else
-			m_isJump = true;
+			m_IsJump = true;
 	}
 	else
 	{
@@ -978,7 +978,7 @@ void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t
 		{
 			m_Position.y = 0.0f;
 			m_Velocity.y = 0.0f;
-			m_isJump = false;
+			m_IsJump = false;
 		}
 	}
 }
