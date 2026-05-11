@@ -1,6 +1,8 @@
 // The only place that reads the keyboard and mouse for gameplay.
 
 #include "input_producer.h"
+#include "debug_log.h"
+#include "game.h"
 #include "i_network.h"
 #include "key_logger.h"
 #include "ms_logger.h"
@@ -54,6 +56,16 @@ void InputProducer::Update()
     // 3. Send to server
     m_pNetwork->SendInputCmd(m_LastCmd);
 
+    // Jump trace: SPACE_TRIG -> SENT (one or more) -> CONSUMED_BY_SERVER ->
+    // LOCAL_PREDICT_JUMP.
+    if (DebugLog_IsEnabled() && DebugLog_LogJumpEvents() &&
+        (m_LastCmd.buttons & InputButtons::JUMP))
+    {
+        DebugLog_Printf("JUMP",
+            "SENT targetTick=%u cmdTick=%u buttons=0x%02X JumpPending=%d",
+            m_TargetTick, m_LastCmd.tickId, m_LastCmd.buttons, (int)m_JumpPending);
+    }
+
     // Clear the sticky jump only once the server shows us airborne, so frame
     // and tick timing can't lose it.
     if (m_JumpPending && m_HasServerState)
@@ -62,6 +74,12 @@ void InputProducer::Update()
             !(m_LastServerState.stateFlags & NetStateFlags::IS_GROUNDED))
         {
             m_JumpPending = false;
+            if (DebugLog_IsEnabled() && DebugLog_LogJumpEvents())
+            {
+                DebugLog_Printf("JUMP",
+                    "CONSUMED_BY_SERVER targetTick=%u serverFlags=0x%X",
+                    m_TargetTick, m_LastServerState.stateFlags);
+            }
         }
     }
 
@@ -103,6 +121,10 @@ void InputProducer::SampleInput()
     if (KeyLogger_IsTrigger(KK_SPACE))
     {
         m_JumpPending = true;
+        if (DebugLog_IsEnabled() && DebugLog_LogJumpEvents())
+        {
+            DebugLog_Printf("JUMP", "SPACE_TRIG targetTick=%u", m_TargetTick);
+        }
     }
     if (m_JumpPending)
     {
@@ -128,7 +150,9 @@ void InputProducer::SampleInput()
 InputCmd InputProducer::BuildInputCmd() const
 {
     InputCmd cmd;
-    cmd.tickId = m_TargetTick;
+    // Same tick domain as PlayerFps's input history. The server echoes it as
+    // lastProcessedInputTick so the client can find the entry to resimulate.
+    cmd.tickId = Game_GetClientTick();
     cmd.moveAxisX = m_MoveAxisX;
     cmd.moveAxisY = m_MoveAxisY;
     cmd.yaw = m_Yaw;

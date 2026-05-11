@@ -3,6 +3,7 @@
 #include "animator.h"
 #include "key_logger.h"
 #include "cube.h"
+#include "debug_log.h"
 #include "direct3d.h"
 #include "fade.h"
 #include "game.h"
@@ -13,7 +14,7 @@
 
 using namespace DirectX;
 
-Player_Fps::Player_Fps()
+PlayerFps::PlayerFps()
 	: m_Position({ 0,0,0 })
 	, m_Velocity({ 0,0,0 })
 	, m_RenderOffset({ 0,0,0 })
@@ -23,12 +24,12 @@ Player_Fps::Player_Fps()
 	, m_InputHistoryHead(0)
 	, m_InputHistoryCount(0)
 	, m_CurrentClientTick(0)
+	, m_InResimulation(false)
 	, m_ModelFront({ 0,0,1 })
-	, m_MoveDir({ 0,0,1 })
 	, m_CamRelativePos({ 0.0f, 0.0f,0.3f })
 	, m_Height(1.6f)
 	, m_CapsuleRadius(0.3f)
-	, m_isJump(false)
+	, m_IsJump(false)
 	, m_JumpPending(false)
 	, m_pCollisionWorld(nullptr)
 	, m_PhysicsAccumulator(0.0)
@@ -37,9 +38,8 @@ Player_Fps::Player_Fps()
 	, m_Model(nullptr)
 	, m_Animator(nullptr)
 	, m_StateMachine(nullptr)
-	, m_Ammo(MAG_SIZE)
-	, m_AmmoReserve(MAX_RESERVE)
-	, m_InfiniteReserve(true)
+	, m_Ammo(WeaponConfig::MAG_SIZE)
+	, m_AmmoReserve(WeaponConfig::MAX_RESERVE)
 	, m_WeaponRPM(600.0)
 	, m_FireTimer(0.0)
 	, m_FireCounter(0)
@@ -51,12 +51,12 @@ Player_Fps::Player_Fps()
 {
 }
 
-Player_Fps::~Player_Fps()
+PlayerFps::~PlayerFps()
 {
 	Finalize();
 }
 
-void Player_Fps::Initialize(const DirectX::XMFLOAT3& position, const DirectX::XMFLOAT3& front,
+void PlayerFps::Initialize(const DirectX::XMFLOAT3& position, const DirectX::XMFLOAT3& front,
                             CollisionWorld* pCollisionWorld)
 {
 	m_Position = position;
@@ -70,10 +70,9 @@ void Player_Fps::Initialize(const DirectX::XMFLOAT3& position, const DirectX::XM
 	m_PrevPhysicsPosition = position;
 	m_PhysicsAlpha = 0.0f;
 	m_WasDead = true;   // first snapshot will set yaw toward world center
-	m_Ammo        = MAG_SIZE;
-	m_AmmoReserve = MAX_RESERVE;
+	m_Ammo        = WeaponConfig::MAG_SIZE;
+	m_AmmoReserve = WeaponConfig::MAX_RESERVE;
 
-	XMStoreFloat3(&m_MoveDir, XMVector3Normalize(XMLoadFloat3(&front)));
 	XMStoreFloat3(&m_ModelFront, XMVector3Normalize(XMLoadFloat3(&front)));
 
 	m_StateMachine = new PlayerStateMachine();
@@ -90,7 +89,7 @@ void Player_Fps::Initialize(const DirectX::XMFLOAT3& position, const DirectX::XM
 	}
 }
 
-void Player_Fps::Finalize()
+void PlayerFps::Finalize()
 {
 	if (m_Animator)
 	{
@@ -104,7 +103,7 @@ void Player_Fps::Finalize()
 	}
 }
 
-void Player_Fps::SetTeam(uint8_t teamId)
+void PlayerFps::SetTeam(uint8_t teamId)
 {
 	if (teamId == m_TeamId) return;
 	m_TeamId = teamId;
@@ -132,7 +131,7 @@ void Player_Fps::SetTeam(uint8_t teamId)
 	}
 }
 
-void Player_Fps::Update(double elapsed_time)
+void PlayerFps::Update(double elapsed_time)
 {
 	const float frameDt = static_cast<float>(elapsed_time);
 
@@ -213,7 +212,6 @@ void Player_Fps::Update(double elapsed_time)
 	if (inputMag > 0.01f)
 	{
 		m_StateMachine->SetPlayerState(tryRunning ? PlayerState::RUNNING : PlayerState::WALKING);
-		XMStoreFloat3(&m_MoveDir, XMVectorSet(worldInputX, 0, worldInputZ, 0));
 	}
 	else
 	{
@@ -275,7 +273,7 @@ void Player_Fps::Update(double elapsed_time)
 			m_StateMachine->SetWeaponState(WeaponState::ADS_FIRING);
 			m_FireTimer = 0.0;
 			m_Ammo--; m_FireCounter++;
-		} else if ((m_InfiniteReserve || m_AmmoReserve > 0)) {
+		} else if (m_AmmoReserve > 0) {
 			m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 		}
 	}
@@ -295,7 +293,7 @@ void Player_Fps::Update(double elapsed_time)
 				m_FireTimer -= fireInterval;
 				m_Animator->SetSameAniOverlapAllow(true);
 				if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
-				else if ((m_InfiniteReserve || m_AmmoReserve > 0)) {
+				else if (m_AmmoReserve > 0) {
 					m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 				}
 			}
@@ -303,18 +301,20 @@ void Player_Fps::Update(double elapsed_time)
 	}
 
 	// ---- HIP FIRE: click to start, hold for full-auto ----
-	if (isPressingLeft && m_StateMachine->GetWeaponState() == WeaponState::HIP) {
+	if (isPressingLeft && m_StateMachine->GetWeaponState() == WeaponState::HIP)
+	{
 		if (m_Ammo > 0) {
 			// First shot on press
 			m_StateMachine->SetWeaponState(WeaponState::HIP_FIRING);
 			m_FireTimer = 0.0;
 			m_Ammo--; m_FireCounter++;
-		} else if ((m_InfiniteReserve || m_AmmoReserve > 0)) {
+		} else if (m_AmmoReserve > 0) {
 			m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 		}
 	}
 
-	if (m_StateMachine->GetWeaponState() == WeaponState::HIP_FIRING) {
+	if (m_StateMachine->GetWeaponState() == WeaponState::HIP_FIRING)
+	{
 		if (isPressingLeft) {
 			// Full-auto: accumulate timer and fire at RPM interval
 			m_FireTimer += frameDt;
@@ -323,7 +323,7 @@ void Player_Fps::Update(double elapsed_time)
 				m_FireTimer -= fireInterval;
 				m_Animator->SetSameAniOverlapAllow(true);
 				if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
-				else if ((m_InfiniteReserve || m_AmmoReserve > 0)) {
+				else if (m_AmmoReserve > 0) {
 					m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 				}
 			}
@@ -335,7 +335,7 @@ void Player_Fps::Update(double elapsed_time)
 		WeaponState rws = m_StateMachine->GetWeaponState();
 		bool alreadyReloading = (rws == WeaponState::RELOADING ||
 		                         rws == WeaponState::RELOADING_OUT_OF_AMMO);
-		if (!alreadyReloading && m_Ammo < MAG_SIZE && (m_InfiniteReserve || m_AmmoReserve > 0))
+		if (!alreadyReloading && m_Ammo < WeaponConfig::MAG_SIZE && m_AmmoReserve > 0)
 		{
 			WeaponState nextReload = (m_Ammo == 0)
 				? WeaponState::RELOADING_OUT_OF_AMMO
@@ -371,14 +371,10 @@ void Player_Fps::Update(double elapsed_time)
 		    (prevWs == WeaponState::RELOADING ||
 		     prevWs == WeaponState::RELOADING_OUT_OF_AMMO))
 		{
-			int needed = MAG_SIZE - m_Ammo;
-			if (m_InfiniteReserve) {
-				m_Ammo = MAG_SIZE;
-			} else {
-				int refill    = (m_AmmoReserve >= needed) ? needed : m_AmmoReserve;
-				m_Ammo       += refill;
-				m_AmmoReserve -= refill;
-			}
+			int needed    = WeaponConfig::MAG_SIZE - m_Ammo;
+			int refill    = (m_AmmoReserve >= needed) ? needed : m_AmmoReserve;
+			m_Ammo        += refill;
+			m_AmmoReserve -= refill;
 		}
 
 		// Fire animation on the additive layer during an ADS transition.
@@ -390,7 +386,7 @@ void Player_Fps::Update(double elapsed_time)
 
 }
 
-void Player_Fps::Draw()
+void PlayerFps::Draw()
 {
 	if (!m_Model) return;
 
@@ -427,28 +423,18 @@ void Player_Fps::Draw()
 	ModelAni_Draw(m_Model, world, m_Animator, true);
 }
 
-const DirectX::XMFLOAT3& Player_Fps::GetPosition() const
+const DirectX::XMFLOAT3& PlayerFps::GetPosition() const
 {
 	return m_Position;
 }
 
-const DirectX::XMFLOAT3& Player_Fps::GetFront() const
+const DirectX::XMFLOAT3& PlayerFps::GetFront() const
 {
 	return m_ModelFront;
 }
 
-void Player_Fps::SetPosition(const DirectX::XMFLOAT3& position)
-{
-	m_Position = position;
-}
-
-void Player_Fps::SetVelocity(const DirectX::XMFLOAT3& velocity)
-{
-	m_Velocity = velocity;
-}
-
 // Lerp between the last two physics ticks plus the decaying correction offset.
-DirectX::XMFLOAT3 Player_Fps::GetRenderPosition() const
+DirectX::XMFLOAT3 PlayerFps::GetRenderPosition() const
 {
 	float a = m_PhysicsAlpha;
 	return {
@@ -460,15 +446,43 @@ DirectX::XMFLOAT3 Player_Fps::GetRenderPosition() const
 
 // Reconcile with a server snapshot: re-simulate from the acked input on a
 // moderate error, teleport on a large one, otherwise leave prediction alone.
-void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
+void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 {
 	if (serverState.tickId <= m_LastServerTick && m_LastServerTick != 0)
 		return;
+
+	// For the MODE_CHANGE log at the end.
+	const char* prevMode = m_CorrectionMode ? m_CorrectionMode : "NONE";
+
+	// While stuck in SOFT, log every N server ticks to see whether the error and
+	// render offset converge or run away.
+	if (DebugLog_IsEnabled() && DebugLog_LogSoftModeState() &&
+		m_CorrectionMode && strcmp(m_CorrectionMode, "SOFT") == 0)
+	{
+		const int interval = DebugLog_GetSoftStateIntervalTicks();
+		if (interval > 0 && (serverState.tickId % static_cast<uint32_t>(interval)) == 0)
+		{
+			float pdx = m_Position.x - serverState.position.x;
+			float pdy = m_Position.y - serverState.position.y;
+			float pdz = m_Position.z - serverState.position.z;
+			float perr = sqrtf(pdx * pdx + pdy * pdy + pdz * pdz);
+			DebugLog_Printf("CORR",
+				"SOFT_PERSIST cTick=%u sTick=%u err=%.3fm renderOffset=(%.2f,%.2f,%.2f) "
+				"clientIsJump=%d serverGrounded=%d",
+				m_CurrentClientTick, serverState.tickId, perr,
+				m_RenderOffset.x, m_RenderOffset.y, m_RenderOffset.z,
+				(int)m_IsJump,
+				(int)((serverState.stateFlags & NetStateFlags::IS_GROUNDED) != 0));
+		}
+	}
 
 	// Initialize client tick from first server snapshot
 	if (m_CurrentClientTick == 0)
 	{
 		m_CurrentClientTick = serverState.tickId;
+		// History built before the first snapshot is in the pre-sync tick
+		// domain, so server acks can never match it.
+		ClearInputHistory();
 	}
 	else
 	{
@@ -478,6 +492,9 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 		// Normally the client leads by about RTT/2, a few ticks.
 		if (tickDrift > 10 || tickDrift < -5)
 		{
+			DebugLog_Printf("CORR",
+				"TICK_DRIFT_RESET drift=%d cTick=%u sTick=%u (clearing history)",
+				tickDrift, m_CurrentClientTick, serverState.tickId);
 			m_CurrentClientTick = serverState.tickId;
 			ClearInputHistory();  // History is no longer valid
 		}
@@ -508,24 +525,54 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 		m_PrevPhysicsPosition = serverState.position;
 		m_Velocity = serverState.velocity;
 		m_RenderOffset = { 0.0f, 0.0f, 0.0f };
-		m_isJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
+		m_IsJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
 
 		ClearInputHistory();
 	}
 	else if (error > RESIM_THRESHOLD)
 	{
-		// ===== RE-SIMULATION =====
-		// Find history entry for server tick
-		InputHistoryEntry* serverEntry = FindHistoryEntry(serverState.tickId);
+		// lastProcessedInputTick is in our cmd.tickId domain (serverState.tickId is
+		// the server's own counter), so it is the only key that can match.
+		const uint32_t ackTick = serverState.lastProcessedInputTick;
+		InputHistoryEntry* serverEntry = (ackTick != 0) ? FindHistoryEntry(ackTick) : nullptr;
 
 		if (!serverEntry)
 		{
-			// Tick not in history (too old or missing)
-			// Fall back to old soft correction behavior
-			m_CorrectionMode = "SOFT";
-			m_RenderOffset.x += m_Position.x - serverState.position.x;
-			m_RenderOffset.y += m_Position.y - serverState.position.y;
-			m_RenderOffset.z += m_Position.z - serverState.position.z;
+			// Captured before the fallback so the log shows the buffer as it was
+			// when the lookup failed.
+			uint32_t oldestTick = 0, newestTick = 0;
+			if (m_InputHistoryCount > 0)
+			{
+				oldestTick = newestTick = m_InputHistory[0].cmd.tickId;
+				for (int i = 1; i < m_InputHistoryCount; ++i)
+				{
+					uint32_t t = m_InputHistory[i].cmd.tickId;
+					if (t < oldestTick) oldestTick = t;
+					if (t > newestTick) newestTick = t;
+				}
+			}
+			DebugLog_Printf("CORR",
+				"SOFT_FALLBACK cTick=%u sTick=%u err=%.3fm dx=%.2f dy=%.2f dz=%.2f "
+				"histCount=%d histRange=[%u..%u] requestedTick=%u "
+				"renderOffsetBefore=(%.2f,%.2f,%.2f) clientIsJump=%d serverGrounded=%d",
+				m_CurrentClientTick, serverState.tickId, error, dx, dy, dz,
+				m_InputHistoryCount, oldestTick, newestTick, ackTick,
+				m_RenderOffset.x, m_RenderOffset.y, m_RenderOffset.z,
+				(int)m_IsJump,
+				(int)((serverState.stateFlags & NetStateFlags::IS_GROUNDED) != 0));
+
+			// History miss (cmd too old, dropped, or the first snapshot): align to
+			// the server and smooth via the render offset, like RESIM below but
+			// with nothing to replay from.
+			DirectX::XMFLOAT3 originalPredictedPos = m_Position;
+			m_Position    = serverState.position;
+			m_Velocity    = serverState.velocity;
+			m_IsJump      = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
+			// Assigned, not added, so the offset can't grow across consecutive misses.
+			m_RenderOffset.x = originalPredictedPos.x - m_Position.x;
+			m_RenderOffset.y = originalPredictedPos.y - m_Position.y;
+			m_RenderOffset.z = originalPredictedPos.z - m_Position.z;
+			m_CorrectionMode = "SOFT";  // keep the literal: debug_log filters key off it
 		}
 		else
 		{
@@ -537,13 +584,12 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 
 			m_Position = serverState.position;
 			m_Velocity = serverState.velocity;
-			m_isJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
+			m_IsJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
 
-			// Re-simulate all ticks from server tick to current tick
-			ResimulateFromTick(serverState.tickId);
+			ResimulateFromTick(ackTick);
 
-			// Verify re-simulation quality: check server tick position after re-sim
-			InputHistoryEntry* verifyEntry = FindHistoryEntry(serverState.tickId);
+			// Report the post-resim error at the ack tick; near zero if physics is deterministic.
+			InputHistoryEntry* verifyEntry = FindHistoryEntry(ackTick);
 			if (verifyEntry)
 			{
 				float vdx = verifyEntry->position.x - serverState.position.x;
@@ -569,6 +615,42 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 		m_CorrectionMode = "OK";
 	}
 
+	// Diagnostics: mode transitions, threshold-based correction rows and
+	// client/server grounded-state mismatch.
+	if (DebugLog_IsEnabled())
+	{
+		const char* nowMode = m_CorrectionMode ? m_CorrectionMode : "NONE";
+		bool serverGrounded = (serverState.stateFlags & NetStateFlags::IS_GROUNDED) != 0;
+		bool clientAirborne = m_IsJump;
+
+		if (strcmp(prevMode, nowMode) != 0)
+		{
+			DebugLog_Printf("CORR",
+				"MODE_CHANGE %s->%s cTick=%u sTick=%u err=%.3fm",
+				prevMode, nowMode, m_CurrentClientTick, serverState.tickId, error);
+		}
+
+		if (DebugLog_LogEveryCorrection() || error > DebugLog_GetErrorThreshold())
+		{
+			DebugLog_Printf("CORR",
+				"%s cTick=%u sTick=%u err=%.3fm dx=%.2f dy=%.2f dz=%.2f "
+				"renderOffset=(%.2f,%.2f,%.2f) clientIsJump=%d serverGrounded=%d",
+				nowMode, m_CurrentClientTick, serverState.tickId, error, dx, dy, dz,
+				m_RenderOffset.x, m_RenderOffset.y, m_RenderOffset.z,
+				(int)clientAirborne, (int)serverGrounded);
+		}
+
+		// Grounded-state mismatch is the main suspect when jumps fail or lag: the
+		// client predicts a jump only when !m_IsJump, the server accepts JUMP only
+		// when IS_GROUNDED.
+		if (clientAirborne == serverGrounded)
+		{
+			DebugLog_Printf("CORR",
+				"STATE_MISMATCH client_isJump=%d server_grounded=%d mode=%s err=%.3fm sTick=%u",
+				(int)clientAirborne, (int)serverGrounded, nowMode, error, serverState.tickId);
+		}
+	}
+
 	// Health and death
 	m_Health = serverState.health;
 	bool isDead = (serverState.stateFlags & NetStateFlags::IS_DEAD) != 0;
@@ -590,7 +672,7 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 		m_PrevPhysicsPosition = serverState.position;
 		m_Velocity = serverState.velocity;
 		m_RenderOffset = { 0.0f, 0.0f, 0.0f };
-		m_isJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
+		m_IsJump = !(serverState.stateFlags & NetStateFlags::IS_GROUNDED);
 
 		// Face toward world center (0, 0, 0)
 		float dx = 0.0f - serverState.position.x;
@@ -599,18 +681,28 @@ void Player_Fps::ApplyServerCorrection(const NetPlayerState& serverState)
 		PlayerCamFps_SetYaw(yaw);
 		PlayerCamFps_SetPitch(0.0f);
 
-		// Reset ammo and weapon state on respawn
-		m_Ammo        = MAG_SIZE;
-		m_AmmoReserve = MAX_RESERVE;
+		// Weapon state reset on respawn
 		m_StateMachine->SetWeaponState(WeaponState::HIP);
 
 		ClearInputHistory();
 		m_CurrentClientTick = serverState.tickId;
 	}
+	bool wasDeadBefore = m_WasDead;
 	m_WasDead = isDead;
+
+	// Sync authoritative ammo only on respawn or large divergence
+	// (avoids HUD flicker from RTT delay during continuous firing)
+	static constexpr int AMMO_SYNC_THRESHOLD = 2;
+	int ammoDiff = abs(static_cast<int>(serverState.ammo) - m_Ammo);
+	int reserveDiff = abs(static_cast<int>(serverState.ammoReserve) - m_AmmoReserve);
+	if ((!isDead && wasDeadBefore) || ammoDiff > AMMO_SYNC_THRESHOLD || reserveDiff > AMMO_SYNC_THRESHOLD)
+	{
+		m_Ammo = serverState.ammo;
+		m_AmmoReserve = serverState.ammoReserve;
+	}
 }
 
-AABB Player_Fps::GetAABB() const
+AABB PlayerFps::GetAABB() const
 {
 	return {
 		{m_Position.x - 1.0f, m_Position.y, m_Position.z - 1.0f },
@@ -618,7 +710,7 @@ AABB Player_Fps::GetAABB() const
 	};
 }
 
-Capsule Player_Fps::GetCapsule() const
+Capsule PlayerFps::GetCapsule() const
 {
 	return {
 		{ m_Position.x, m_Position.y + m_CapsuleRadius, m_Position.z },
@@ -627,17 +719,7 @@ Capsule Player_Fps::GetCapsule() const
 	};
 }
 
-void Player_Fps::SetHeight(float height)
-{
-	m_Height = height;
-}
-
-float Player_Fps::GetHeight() const
-{
-	return m_Height;
-}
-
-DirectX::XMFLOAT3 Player_Fps::GetEyePosition() const
+DirectX::XMFLOAT3 PlayerFps::GetEyePosition() const
 {
 	// Use interpolated position for smooth camera
 	float a = m_PhysicsAlpha;
@@ -648,17 +730,17 @@ DirectX::XMFLOAT3 Player_Fps::GetEyePosition() const
 	return eyePos;
 }
 
-std::string Player_Fps::GetPlayerState() const
+std::string PlayerFps::GetPlayerState() const
 {
 	return PlayerStateToString(m_StateMachine->GetPlayerState());
 }
 
-std::string Player_Fps::GetWeaponState() const
+std::string PlayerFps::GetWeaponState() const
 {
 	return WeaponStateToString(m_StateMachine->GetWeaponState());
 }
 
-std::string Player_Fps::GetCurrentAniName() const
+std::string PlayerFps::GetCurrentAniName() const
 {
 	if (m_Model && m_Animator)
 	{
@@ -671,7 +753,7 @@ std::string Player_Fps::GetCurrentAniName() const
 	return "No Animation";
 }
 
-float Player_Fps::GetCurrentAniDuration() const
+float PlayerFps::GetCurrentAniDuration() const
 {
 	if (m_Model && m_Animator)
 	{
@@ -684,7 +766,7 @@ float Player_Fps::GetCurrentAniDuration() const
 	return 0.0f;
 }
 
-float Player_Fps::GetCurrentAniProgress() const
+float PlayerFps::GetCurrentAniProgress() const
 {
 	if (m_Animator)
 	{
@@ -695,7 +777,7 @@ float Player_Fps::GetCurrentAniProgress() const
 
 // Input history and re-simulation for prediction reconciliation.
 
-void Player_Fps::RecordInputHistory(const InputCmd& cmd, float worldInputX, float worldInputZ)
+void PlayerFps::RecordInputHistory(const InputCmd& cmd, float worldInputX, float worldInputZ)
 {
 	InputHistoryEntry& entry = m_InputHistory[m_InputHistoryHead];
 	entry.cmd = cmd;
@@ -711,7 +793,7 @@ void Player_Fps::RecordInputHistory(const InputCmd& cmd, float worldInputX, floa
 		m_InputHistoryCount++;
 }
 
-InputHistoryEntry* Player_Fps::FindHistoryEntry(uint32_t tickId)
+InputHistoryEntry* PlayerFps::FindHistoryEntry(uint32_t tickId)
 {
 	// Linear search; the buffer is tiny.
 	for (int i = 0; i < m_InputHistoryCount; i++)
@@ -725,27 +807,28 @@ InputHistoryEntry* Player_Fps::FindHistoryEntry(uint32_t tickId)
 	return nullptr;
 }
 
-void Player_Fps::ClearInputHistory()
+void PlayerFps::ClearInputHistory()
 {
 	m_InputHistoryHead = 0;
 	m_InputHistoryCount = 0;
 }
 
-uint32_t Player_Fps::GetStateFlags() const
+uint32_t PlayerFps::GetStateFlags() const
 {
 	uint32_t flags = 0;
-	if (m_isJump)
+	if (m_IsJump)
 		flags |= NetStateFlags::IS_JUMPING;
-	if (!m_isJump)
+	if (!m_IsJump)
 		flags |= NetStateFlags::IS_GROUNDED;
 	return flags;
 }
 
-void Player_Fps::ResimulateFromTick(uint32_t serverTick)
+void PlayerFps::ResimulateFromTick(uint32_t serverTick)
 {
 	// Replay serverTick+1 .. m_CurrentClientTick from history.
 	const float dt = static_cast<float>(TICK_DURATION);
 
+	m_InResimulation = true;
 	for (uint32_t tick = serverTick + 1; tick <= m_CurrentClientTick; tick++)
 	{
 		InputHistoryEntry* entry = FindHistoryEntry(tick);
@@ -761,9 +844,10 @@ void Player_Fps::ResimulateFromTick(uint32_t serverTick)
 		entry->velocity = m_Velocity;
 		entry->stateFlags = GetStateFlags();
 	}
+	m_InResimulation = false;
 }
 
-void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t buttons, float dt)
+void PlayerFps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t buttons, float dt)
 {
 	// ========================================================================
 	// Movement parameters (match server)
@@ -786,7 +870,7 @@ void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t
 	float targetVelX = inputX * maxSpeed;
 	float targetVelZ = inputZ * maxSpeed;
 
-	if (!m_isJump)  // Grounded
+	if (!m_IsJump)  // Grounded
 	{
 		float accelStep = GROUND_ACCEL * dt;
 
@@ -805,13 +889,33 @@ void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t
 		// Jump (consume pending input)
 		if (jumpPressed && m_JumpPending)
 		{
+			if (!m_InResimulation && DebugLog_IsEnabled() && DebugLog_LogJumpEvents())
+			{
+				DebugLog_Printf("PHYS", "LOCAL_PREDICT_JUMP cTick=%u", m_CurrentClientTick);
+			}
 			m_Velocity.y = JUMP_VELOCITY;
-			m_isJump = true;
+			m_IsJump = true;
 			m_JumpPending = false;
+		}
+		else if (!m_InResimulation && jumpPressed && DebugLog_IsEnabled() && DebugLog_LogJumpEvents())
+		{
+			// JUMP is set this tick, but the pending press was already consumed
+			// (or never set).
+			DebugLog_Printf("PHYS", "JUMP_NOT_PENDING cTick=%u (grounded but JumpPending=false)",
+				m_CurrentClientTick);
 		}
 	}
 	else  // Airborne
 	{
+		// Local prediction rejects a jump while airborne. If this repeats while the
+		// server reports IS_GROUNDED (see STATE_MISMATCH), jumps will seem to fail.
+		if (!m_InResimulation && jumpPressed && DebugLog_IsEnabled() && DebugLog_LogJumpEvents())
+		{
+			DebugLog_Printf("PHYS",
+				"LOCAL_REJECT_AIRBORNE cTick=%u m_IsJump=1 (client thinks airborne)",
+				m_CurrentClientTick);
+		}
+
 		float airStep = AIR_ACCEL * dt;
 
 		if (inputMag > 0.01f)
@@ -843,9 +947,9 @@ void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t
 		m_Position = result.position;
 		m_Velocity = result.velocity;
 		if (result.isGrounded)
-			m_isJump = false;
+			m_IsJump = false;
 		else
-			m_isJump = true;
+			m_IsJump = true;
 	}
 	else
 	{
@@ -853,7 +957,7 @@ void Player_Fps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t
 		{
 			m_Position.y = 0.0f;
 			m_Velocity.y = 0.0f;
-			m_isJump = false;
+			m_IsJump = false;
 		}
 	}
 }

@@ -33,6 +33,10 @@ float Game_GetCorrectionError();
 // For MockServer initialization.
 CollisionWorld* Game_GetCollisionWorld();
 
+// Stamps cmd.tickId in the same domain as PlayerFps::m_InputHistory so the
+// server's lastProcessedInputTick ack can be looked up.
+uint32_t Game_GetClientTick();
+
 
 
 

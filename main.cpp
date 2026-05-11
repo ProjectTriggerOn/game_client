@@ -1,4 +1,3 @@
-//#include <Windows.h>
 #include <sstream>
 #include "debug_ostream.h"
 #include "game_window.h"
@@ -27,7 +26,7 @@
 #pragma comment(lib, "xinput.lib")
 #include "game.h"
 
-#include "Audio.h"
+#include "audio.h"
 #include "cube.h"
 #include "fade.h"
 #include "infinite_grid.h"
@@ -48,6 +47,7 @@
 #include "remote_player.h"
 #include "i_network.h"
 #include "config.h"
+#include "debug_log.h"
 #include "game.h"
 
 
@@ -70,6 +70,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 	// Load global config early so window size settings are available
 	Config::GetInstance().Load("config.toml");
 
+	DebugLog_Initialize();
+
 	HWND hWnd = GameWindow_Generate(hInstance);
 
 	SystemTimer_Initialize();
@@ -78,11 +80,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 	KeyLogger_Initialize();
 
-	//Mouse_Initialize(hWnd);
-
 	MSLogger_Initialize(hWnd);
-
-	//Mouse_SetMode(MOUSE_POSITION_MODE_ABSOLUTE);
 
 	InitAudio();
 
@@ -180,8 +178,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 #endif // _DEBUG || DEBUG
 
-	//Game_Initialize();
-
 	ShowWindow(hWnd, nCmdShow);
 
 	UpdateWindow(hWnd);
@@ -219,47 +215,34 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 			}
 
 			elapsed_time = current_time - exec_last_time;
-			//if (elapsed_time >= (1.0 / 60.0)) {  // 60FPSで更新する場合
-			if (true){
-				exec_last_time = current_time;
+			exec_last_time = current_time;
 
+			KeyLogger_Update();
+			MSLogger_Update();
 
-				//ゲームループ処理／ゲーム更新
-				KeyLogger_Update();
-				MSLogger_Update();
+			Scene_Update(elapsed_time);
 
-				//Game_Update(elapsed_time);
-				Scene_Update(elapsed_time);
+			g_InputProducer.Update();
 
-				// ====================================================================
-				// Input Producer: Sample input and send InputCmd to server
-				// ====================================================================
-				g_InputProducer.Update();
+			if (g_NetworkMode == "local" || g_NetworkMode == "remote")
+			{
+				g_ENetNetwork.PollEvents();
+			}
+			else
+			{
+				g_MockServer.Update(elapsed_time);
+			}
 
-				// ====================================================================
-				// Network: Poll events (ENet) or run local server (Mock)
-				// ====================================================================
-				if (g_NetworkMode == "local" || g_NetworkMode == "remote")
-				{
-					g_ENetNetwork.PollEvents();
-				}
-				else
-				{
-					g_MockServer.Update(elapsed_time);
-				}
+			Fade_Update(elapsed_time);
 
-				Fade_Update(elapsed_time);
+			SpriteAnime_Update(elapsed_time);
 
-				SpriteAnime_Update(elapsed_time);
+			Direct3D_Clear();
 
-				//ゲーム描画処理
-				Direct3D_Clear();
+			Sprite_Begin();
 
-				Sprite_Begin();
-
-				//Game_Draw();
-				Scene_Draw();
-				Fade_Draw();
+			Scene_Draw();
+			Fade_Draw();
 
 
 
@@ -270,16 +253,13 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 #endif // _DEBUG || DEBUG
 
-				Direct3D_Present();
+			Direct3D_Present();
 
-				Scene_Refresh();
+			Scene_Refresh();
 
-				frame_count++;
-			}
+			frame_count++;
 		}
 	} while (msg.message != WM_QUIT);
-
-	//Game_Finalize();
 
 	if (g_NetworkMode == "local" || g_NetworkMode == "remote")
 	{
@@ -336,7 +316,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 	Mouse_Finalize();
 
-
+	DebugLog_Finalize();
 
 	return static_cast<int>(msg.wParam);
 
