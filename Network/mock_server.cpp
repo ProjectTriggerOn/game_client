@@ -100,7 +100,10 @@ void MockServer::Tick()
         ProcessInputCmd(cmd);
     }
 
-    // 2. Simulate physics for this tick
+    // 2. Update reload timer once per tick (after all input processed)
+    UpdateReloadTimer();
+
+    // 3. Simulate physics for this tick
     SimulatePhysics();
 
     // 3. Clear hit marker, then process combat
@@ -141,6 +144,9 @@ void MockServer::Tick()
 
 void MockServer::ProcessInputCmd(const InputCmd& cmd)
 {
+    uint32_t prevButtons = m_PrevButtons;
+    m_PrevButtons = cmd.buttons;
+    uint32_t newlyPressed = cmd.buttons & ~prevButtons;
     m_LastInputCmd = cmd;
 
     m_PlayerState.yaw = cmd.yaw;
@@ -160,33 +166,30 @@ void MockServer::ProcessInputCmd(const InputCmd& cmd)
 
     if (cmd.buttons & InputButtons::RELOAD)
     {
-        // Start reload latch — keep IS_RELOADING active for duration
         if (m_ReloadTimer <= 0.0 && m_Ammo < WeaponConfig::MAG_SIZE && m_AmmoReserve > 0)
-            m_ReloadTimer = WeaponConfig::RELOAD_DURATION;
-    }
-
-    // Reload latch timer
-    if (m_ReloadTimer > 0.0)
-    {
-        flags |= NetStateFlags::IS_RELOADING;
-        m_ReloadTimer -= TICK_DURATION;
-        if (m_ReloadTimer <= 0.0)
         {
-            m_ReloadTimer = 0.0;
-            flags &= ~NetStateFlags::IS_RELOADING;
-
-            int needed = WeaponConfig::MAG_SIZE - m_Ammo;
-            int refill = (m_AmmoReserve >= needed) ? needed : m_AmmoReserve;
-            m_Ammo += static_cast<uint8_t>(refill);
-            m_AmmoReserve -= static_cast<uint8_t>(refill);
+            if (m_Ammo == 0) {
+                m_ReloadTimer = WeaponConfig::RELOAD_OUT_OF_AMMO_DURATION;
+                flags |= NetStateFlags::IS_RELOAD_EMPTY;
+            } else {
+                m_ReloadTimer = WeaponConfig::RELOAD_DURATION;
+            }
         }
     }
-    else
+
+    // Pressing FIRE/ADS/SPRINT/JUMP interrupts a reload.
+    constexpr uint32_t INTERRUPT_MASK =
+        InputButtons::FIRE | InputButtons::ADS |
+        InputButtons::SPRINT | InputButtons::JUMP;
+    if (m_ReloadTimer > 0.0 && (newlyPressed & INTERRUPT_MASK))
     {
+        m_ReloadTimer = 0.0;
         flags &= ~NetStateFlags::IS_RELOADING;
+        flags &= ~NetStateFlags::IS_RELOAD_EMPTY;
+        // no refill
     }
 
-    // Inspect: set when INSPECT pressed, clear on any action input
+    // Inspect holds until any action input.
     bool hasActionInput = (cmd.buttons & (InputButtons::FIRE | InputButtons::ADS | InputButtons::RELOAD | InputButtons::JUMP | InputButtons::SPRINT)) != 0
         || fabsf(cmd.moveAxisX) > 0.01f || fabsf(cmd.moveAxisY) > 0.01f;
 
@@ -200,6 +203,36 @@ void MockServer::ProcessInputCmd(const InputCmd& cmd)
     }
 
     m_PlayerState.stateFlags = flags;
+}
+
+//-----------------------------------------------------------------------------
+// UpdateReloadTimer - Decrement reload timer once per tick
+// MUST be called exactly once per Tick(), after all InputCmds processed.
+//-----------------------------------------------------------------------------
+void MockServer::UpdateReloadTimer()
+{
+    uint32_t& flags = m_PlayerState.stateFlags;
+
+    if (m_ReloadTimer > 0.0)
+    {
+        flags |= NetStateFlags::IS_RELOADING;
+        m_ReloadTimer -= TICK_DURATION;
+        if (m_ReloadTimer <= 0.0)
+        {
+            m_ReloadTimer = 0.0;
+            flags &= ~NetStateFlags::IS_RELOADING;
+            flags &= ~NetStateFlags::IS_RELOAD_EMPTY;
+
+            int needed = WeaponConfig::MAG_SIZE - m_Ammo;
+            int refill = (m_AmmoReserve >= needed) ? needed : m_AmmoReserve;
+            m_Ammo += static_cast<uint8_t>(refill);
+            m_AmmoReserve -= static_cast<uint8_t>(refill);
+        }
+    }
+    else
+    {
+        flags &= ~NetStateFlags::IS_RELOADING;
+    }
 }
 
 // Movement: snappy ground control with no sliding,
@@ -500,10 +533,25 @@ void MockServer::ProcessFiring()
     if (!shouldFire) return;
 
     if (m_Ammo == 0)
+    {
+        // Auto-reload on an empty mag (held FIRE, or after an interrupted reload)
+        if (m_AmmoReserve > 0 && m_ReloadTimer <= 0.0) {
+            m_ReloadTimer = WeaponConfig::RELOAD_OUT_OF_AMMO_DURATION;
+            m_PlayerState.stateFlags |= NetStateFlags::IS_RELOADING;
+            m_PlayerState.stateFlags |= NetStateFlags::IS_RELOAD_EMPTY;
+        }
         return;
+    }
 
     m_Ammo--;
     m_FireCounter++;
+
+    // Auto-reload as soon as the last round is fired
+    if (m_Ammo == 0 && m_AmmoReserve > 0 && m_ReloadTimer <= 0.0) {
+        m_ReloadTimer = WeaponConfig::RELOAD_OUT_OF_AMMO_DURATION;
+        m_PlayerState.stateFlags |= NetStateFlags::IS_RELOADING;
+        m_PlayerState.stateFlags |= NetStateFlags::IS_RELOAD_EMPTY;
+    }
 
     DirectX::XMFLOAT3 eyePos = {
         m_PlayerState.position.x,

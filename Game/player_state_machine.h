@@ -3,6 +3,7 @@
 #include <unordered_map>
 
 #include "animator.h"
+#include "net_common.h"
 
 enum class PlayerState
 {
@@ -57,6 +58,10 @@ private:
 
 	void BuildTables();
 
+	// Drives the RELOADING* -> HIP transition.
+	double m_StateTimer = 0.0;
+	bool   m_ReloadJustCompleted = false;
+
 public:
 	PlayerStateMachine();
 	~PlayerStateMachine() = default;
@@ -65,6 +70,9 @@ public:
 	PlayerState GetPlayerState() const;
 	void SetWeaponState(WeaponState state);
 	WeaponState GetWeaponState() const;
+
+	// True once per reload that completed naturally (not on an interrupt).
+	bool ConsumeReloadCompleted();
 
 	void Update(double elapsed_time, Animator* animator);
 };
