@@ -34,6 +34,9 @@ private:
 
     void ProcessInputCmd(const InputCmd& cmd);
 
+    // Once per tick, before input processing.
+    void UpdateReloadTimer();
+
     void SimulatePhysics();
 
     void BroadcastSnapshot();
@@ -49,7 +52,8 @@ private:
     uint32_t m_CurrentTick;
 
     NetPlayerState m_PlayerState;
-    InputCmd m_LastInputCmd;        // Most recent input from client
+    InputCmd m_LastInputCmd;
+    uint32_t m_PrevButtons = 0;     // for edge detection
 
     // Holds IS_RELOADING for the full animation.
     double m_ReloadTimer = 0.0;
