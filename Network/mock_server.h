@@ -34,9 +34,7 @@ private:
 
     void ProcessInputCmd(const InputCmd& cmd);
 
-    //-------------------------------------------------------------------------
-    // Update reload timer once per tick (after all input processed)
-    //-------------------------------------------------------------------------
+    // Once per tick, before input processing.
     void UpdateReloadTimer();
 
     void SimulatePhysics();

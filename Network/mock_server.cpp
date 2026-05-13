@@ -79,34 +79,26 @@ void MockServer::Update(double deltaTime)
     }
 }
 
-//-----------------------------------------------------------------------------
-// Tick - Fixed rate game logic (32Hz)
-// 
-// This is where all authoritative game logic runs:
-//   1. Consume input commands from client
-//   2. Simulate physics
-//   3. Update game state
-//   4. Broadcast snapshot to client
-//-----------------------------------------------------------------------------
 void MockServer::Tick()
 {
     m_CurrentTick++;
     m_ServerTime += TICK_DURATION;
 
-    // 1. Consume all pending input commands
+    // 1. Reload timer, before input, so a reload started this tick lasts the
+    //    full RELOAD_DURATION.
+    UpdateReloadTimer();
+
+    // 2. Consume all pending input commands
     InputCmd cmd;
     while (m_pNetwork->ReceiveInputCmd(cmd))
     {
         ProcessInputCmd(cmd);
     }
 
-    // 2. Update reload timer once per tick (after all input processed)
-    UpdateReloadTimer();
-
     // 3. Simulate physics for this tick
     SimulatePhysics();
 
-    // 3. Clear hit marker, then process combat
+    // 4. Clear hit marker, then process combat
     m_PlayerState.hitByPlayerId = 0xFF;
     m_RemotePlayerState.hitByPlayerId = 0xFF;
 
@@ -131,14 +123,14 @@ void MockServer::Tick()
 
     m_RemotePlayerState.health = m_RemoteHealth;
 
-    // 4. Update tick ID in states (and ack of last processed input — see GameServer)
+    // 5. Update tick ID in states (and ack of last processed input — see GameServer)
     m_PlayerState.tickId = m_CurrentTick;
     m_PlayerState.lastProcessedInputTick = m_LastInputCmd.tickId;
     m_PlayerState.fireCounter = m_FireCounter;
     m_PlayerState.ammo = m_Ammo;
     m_PlayerState.ammoReserve = m_AmmoReserve;
 
-    // 5. Broadcast snapshot to client
+    // 6. Broadcast
     BroadcastSnapshot();
 }
 
@@ -174,6 +166,9 @@ void MockServer::ProcessInputCmd(const InputCmd& cmd)
             } else {
                 m_ReloadTimer = WeaponConfig::RELOAD_DURATION;
             }
+            // Set now so ProcessFiring blocks fire this tick. UpdateReloadTimer
+            // already ran this tick, so the reload lasts exactly RELOAD_DURATION.
+            flags |= NetStateFlags::IS_RELOADING;
         }
     }
 
@@ -205,10 +200,8 @@ void MockServer::ProcessInputCmd(const InputCmd& cmd)
     m_PlayerState.stateFlags = flags;
 }
 
-//-----------------------------------------------------------------------------
-// UpdateReloadTimer - Decrement reload timer once per tick
-// MUST be called exactly once per Tick(), after all InputCmds processed.
-//-----------------------------------------------------------------------------
+// Exactly once per Tick(), before input processing, so a reload started in
+// ProcessInputCmd isn't decremented in its own tick.
 void MockServer::UpdateReloadTimer()
 {
     uint32_t& flags = m_PlayerState.stateFlags;
