@@ -292,49 +292,51 @@ void PlayerFps::Update(double elapsed_time)
 			const double fireInterval = 60.0 / m_WeaponRPM;
 			if (m_FireTimer >= fireInterval) {
 				m_FireTimer -= fireInterval;
-			m_Animator->SetSameAniOverlapAllow(true);
-			if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
-			else if (m_AmmoReserve > 0) {
-				m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+				m_Animator->SetSameAniOverlapAllow(true);
+				if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
+				else if (m_AmmoReserve > 0) {
+					m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+				}
 			}
 		}
 	}
-}
 
-// ---- HIP FIRE: click to start, hold for full-auto ----
-	if (isPressingLeft && m_StateMachine->GetWeaponState() == WeaponState::HIP) {
+	// ---- HIP FIRE: click to start, hold for full-auto ----
+	if (isPressingLeft && m_StateMachine->GetWeaponState() == WeaponState::HIP)
+	{
 		if (m_Ammo > 0) {
-		// First shot on press
-		m_StateMachine->SetWeaponState(WeaponState::HIP_FIRING);
-		m_FireTimer = 0.0;
-		m_Ammo--; m_FireCounter++;
-	} else if (m_AmmoReserve > 0) {
-		m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+			// First shot on press
+			m_StateMachine->SetWeaponState(WeaponState::HIP_FIRING);
+			m_FireTimer = 0.0;
+			m_Ammo--; m_FireCounter++;
+		} else if (m_AmmoReserve > 0) {
+			m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+		}
 	}
-}
 
-if (m_StateMachine->GetWeaponState() == WeaponState::HIP_FIRING) {
+	if (m_StateMachine->GetWeaponState() == WeaponState::HIP_FIRING)
+	{
 		if (isPressingLeft) {
 			// Full-auto: accumulate timer and fire at RPM interval
 			m_FireTimer += frameDt;
 			const double fireInterval = 60.0 / m_WeaponRPM;
 			if (m_FireTimer >= fireInterval) {
 				m_FireTimer -= fireInterval;
-			m_Animator->SetSameAniOverlapAllow(true);
-			if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
-			else if (m_AmmoReserve > 0) {
-				m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+				m_Animator->SetSameAniOverlapAllow(true);
+				if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
+				else if (m_AmmoReserve > 0) {
+					m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+				}
 			}
 		}
 	}
-}
 
-if (KeyLogger_IsTrigger(KK_R))
+	if (KeyLogger_IsTrigger(KK_R))
 	{
 		WeaponState rws = m_StateMachine->GetWeaponState();
-	bool alreadyReloading = (rws == WeaponState::RELOADING ||
-	                         rws == WeaponState::RELOADING_OUT_OF_AMMO);
-	if (!alreadyReloading && m_Ammo < WeaponConfig::MAG_SIZE && m_AmmoReserve > 0)
+		bool alreadyReloading = (rws == WeaponState::RELOADING ||
+		                         rws == WeaponState::RELOADING_OUT_OF_AMMO);
+		if (!alreadyReloading && m_Ammo < WeaponConfig::MAG_SIZE && m_AmmoReserve > 0)
 		{
 			WeaponState nextReload = (m_Ammo == 0)
 				? WeaponState::RELOADING_OUT_OF_AMMO
@@ -444,16 +446,6 @@ const DirectX::XMFLOAT3& PlayerFps::GetPosition() const
 const DirectX::XMFLOAT3& PlayerFps::GetFront() const
 {
 	return m_ModelFront;
-}
-
-void PlayerFps::SetPosition(const DirectX::XMFLOAT3& position)
-{
-	m_Position = position;
-}
-
-void PlayerFps::SetVelocity(const DirectX::XMFLOAT3& velocity)
-{
-	m_Velocity = velocity;
 }
 
 // Lerp between the last two physics ticks plus the decaying correction offset.
