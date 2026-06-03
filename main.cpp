@@ -229,6 +229,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 			KeyLogger_Update();
 			MSLogger_Update();
 
+			// 验证用：F1 → hud, F2 → title。输入路由接入后删除。
+			if (KeyLogger_IsTrigger(KK_F1)) UI::ShowPage("hud");
+			if (KeyLogger_IsTrigger(KK_F2)) UI::ShowPage("title");
+
 			Scene_Update(elapsed_time);
 
 			g_InputProducer.Update();
