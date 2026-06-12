@@ -149,7 +149,7 @@ void InputProducer::SampleInput()
 
 InputCmd InputProducer::BuildInputCmd() const
 {
-    InputCmd cmd;
+    InputCmd cmd{};
     // Same tick domain as PlayerFps's input history. The server echoes it as
     // lastProcessedInputTick so the client can find the entry to resimulate.
     cmd.tickId = Game_GetClientTick();
@@ -158,5 +158,9 @@ InputCmd InputProducer::BuildInputCmd() const
     cmd.yaw = m_Yaw;
     cmd.pitch = m_Pitch;
     cmd.buttons = m_Buttons;
+    // Lag compensation: the (fractional) server tick on screen, since remote
+    // players render behind. The server rewinds hitboxes to it when this cmd
+    // fires; viewTick 0 means no rewind.
+    Game_GetViewTick(cmd.viewTick, cmd.viewTickFrac);
     return cmd;
 }

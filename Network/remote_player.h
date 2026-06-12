@@ -28,6 +28,10 @@ struct RemoteSnapshot
 class RemotePlayer
 {
 public:
+    // Also used by Game_GetViewTick() for the view tick reported for lag comp.
+    static constexpr double INTERPOLATION_DELAY = 0.1;    // render 100ms behind newest data
+    static constexpr double MAX_EXTRAPOLATION_TIME = 0.15; // beyond this, render SNAPs to newest
+
     RemotePlayer();
     ~RemotePlayer();
 
