@@ -49,6 +49,8 @@
 #include "config.h"
 #include "debug_log.h"
 #include "game.h"
+#include "map.h"
+#include "mouse_policy.h"
 #include "ui_manager.h"
 
 
@@ -147,7 +149,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 	}
 	else
 	{
-		// Mock mode: local in-process server (default)
+		// Colliders must exist before the mock server starts. Game_Initialize
+		// also registers them, but only on game-scene entry; booting into another
+		// scene would otherwise let the server drop the player through an empty
+		// world. Idempotent.
+		Map_RegisterColliders(*Game_GetCollisionWorld());
+
 		g_MockNetwork.Initialize();
 		g_MockServer.Initialize(&g_MockNetwork, Game_GetCollisionWorld());
 		g_pNetwork = &g_MockNetwork;
@@ -245,15 +252,48 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 			// (F1/F2 page-switch shortcuts moved into SCENE_UI_TEST's UITest_Update)
 			UI::ProcessInput();
 
+			// Dev shortcut: F9 hot-toggles SCENE_UI_TEST ↔ SCENE_GAME at runtime
+			// (no config edit / restart). UI level + page follow the scene.
+			// Temporary until GameState drives all of this.
+			if (KeyLogger_IsTrigger(KK_F9))
+			{
+				if (Scene_GetCurrent() == SCENE_UI_TEST)
+				{
+					Scene_Change(SCENE_GAME);
+					UI::SetInteractiveLevel(UI::InteractiveLevel::Display);
+					UI::ShowPageDeferred("hud");
+				}
+				else
+				{
+					Scene_Change(SCENE_UI_TEST);
+					UI::SetInteractiveLevel(UI::InteractiveLevel::Interactive);
+					UI::ShowPageDeferred("title");
+				}
+			}
+
 			Scene_Update(elapsed_time);
 
-			g_InputProducer.Update();
+			// Derive cursor mode/visibility from (scene, GameState, UI modal) —
+			// runs after Scene_Update so this frame's state flips are reflected.
+			// Sole owner of Mouse_SetMode/SetVisible; see Game/mouse_policy.h.
+			MousePolicy_Apply();
+
+			// Input sampling and mock-server simulation only run during gameplay.
+			// In other scenes (ui_test): typing WASD into a UI text field must not
+			// drive the server-side player, and the mock world stays frozen.
+			// ENet PollEvents always runs to keep the connection alive.
+			const bool inGameScene = (Scene_GetCurrent() == SCENE_GAME);
+
+			if (inGameScene)
+			{
+				g_InputProducer.Update();
+			}
 
 			if (g_NetworkMode == "local" || g_NetworkMode == "remote")
 			{
 				g_ENetNetwork.PollEvents();
 			}
-			else
+			else if (inGameScene)
 			{
 				g_MockServer.Update(elapsed_time);
 			}

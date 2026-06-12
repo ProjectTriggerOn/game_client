@@ -184,6 +184,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
          Keyboard_ProcessMessage(message, wParam, lParam);
         break;
 	case WM_CLOSE:
+		// The one exception to MousePolicy_Apply owning the cursor: the modal box
+		// blocks the frame loop. On cancel the policy restores it next frame.
 		Mouse_SetMode(MOUSE_POSITION_MODE_ABSOLUTE);
 		Mouse_SetVisible(true);
 		if (MessageBoxW(hWnd, L"exit?", L"Over", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON1) == IDOK) {

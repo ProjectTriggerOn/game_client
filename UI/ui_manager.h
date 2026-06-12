@@ -29,4 +29,8 @@ bool IsModalActive();   // == Modal. Game_Update uses this to freeze gameplay in
 // Temporary until the JS Bridge exists.
 void ShowPage(const char* name);
 
+// ShowPage deferred to the start of the next UI::Render, so it is safe to call
+// from inside a JS callback (no re-entrant script evaluation).
+void ShowPageDeferred(const char* name);
+
 }  // namespace UI

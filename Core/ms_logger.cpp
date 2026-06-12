@@ -30,9 +30,17 @@ void MSLogger_Finalize()
 
 void MSLogger_Update()
 {
-	ModeState& m = g_Mode[g_isUIMode ? MODE_UI : MODE_GAME];
+	Mouse_State sampled = {};
+	Mouse_GetState(&sampled);
 
-	Mouse_GetState(&m.current);
+	// Route by the mode the sample was taken in, not g_isUIMode. Mouse_SetMode
+	// only takes effect on the next mouse message, so after an ESC toggle the
+	// sample can still hold absolute pixels for a few frames; read as a delta,
+	// (960, 540) would slam the camera pitch into the ground.
+	const bool isRelative = (sampled.positionMode == MOUSE_POSITION_MODE_RELATIVE);
+
+	ModeState& m = g_Mode[isRelative ? MODE_GAME : MODE_UI];
+	m.current = sampled;
 
 	LPBYTE pCurrent = (LPBYTE)&m.current;
 	LPBYTE pPrev    = (LPBYTE)&m.prev;
@@ -46,6 +54,14 @@ void MSLogger_Update()
 	}
 
 	m.prev = m.current;
+
+	// In absolute mode the game slot reads as no movement. The UI slot keeps
+	// its last position in relative mode, which is correct for a frozen cursor.
+	if (!isRelative)
+	{
+		g_Mode[MODE_GAME].current.x = 0;
+		g_Mode[MODE_GAME].current.y = 0;
+	}
 }
 
 bool MSLogger_IsPressed(MSLogger_Buttons btn)    { return isButtonDown(btn, &g_Mode[MODE_GAME].current); }
@@ -92,7 +108,8 @@ bool isButtonDown(MSLogger_Buttons btn)
 
 void MSLogger_SetUIMode(bool isUIMode)
 {
-	Mouse_SetMode(isUIMode ? MOUSE_POSITION_MODE_ABSOLUTE : MOUSE_POSITION_MODE_RELATIVE);
+	// Only a flag. MousePolicy_Apply owns the cursor mode and calls this too,
+	// so both change in one place.
 	g_isUIMode = isUIMode;
 }
 
