@@ -1,20 +1,17 @@
-// mock_bridge.js
-// ==============
-// 浏览器侧 stand-in for the C++ JS Bridge. 让你在 Chrome/Edge 里直接调 UI，
-// 不用启动游戏。被 dev.html 加载，**不被** index.html 加载。
+// Browser stand-in for the C++ JS bridge, so the UI can be iterated on in
+// Chrome/Edge without launching the game. Loaded by dev.html only.
 //
-// 提供：
-//   1. window.game.* —— mock 实现，行为对齐 C++ bridge 的 API
-//   2. window.on*    —— 暂时不主动触发；接入数据推送时再加定时器
-//   3. 右上角 dev overlay：显示当前页 + 按钮切页
-//   4. 键盘快捷键：F1=hud, F2=title（对齐 main.cpp 里的临时调试键）
+// Provides window.game.* mocks, a top-right overlay showing the current page
+// with page-switch buttons, and F1=hud / F2=title (mirroring the debug keys in
+// main.cpp). Apart from onDisplayRevertTick, the window.on* callbacks are
+// never fired.
 
 (function () {
     'use strict';
 
     const STORAGE_KEY = 'triggeron_ui_mock_config';
 
-    // 对齐 config schema 的默认值
+    // Should match the defaults in config/config.toml.
     const DEFAULT_CONFIG = {
         'input.sensitivity':    0.005,
         'input.invert_y':       false,

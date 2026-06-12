@@ -117,6 +117,14 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 		               rc.right - rc.left, rc.bottom - rc.top);
 	}
 
+	// [debug].start_scene = "game" | "title" | "ui_test" | "editor"
+	{
+		const std::string bootScene = Config::GetInstance().GetString("debug", "start_scene", "game");
+		if      (bootScene == "ui_test") Scene_SetBootScene(SCENE_UI_TEST);
+		else if (bootScene == "title")   Scene_SetBootScene(SCENE_TITLE);
+		else                             Scene_SetBootScene(SCENE_GAME);
+	}
+
 	Scene_Initialize();
 
 	g_NetworkMode = Config::GetInstance().GetString("network", "mode", "mock");
@@ -206,10 +214,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 
 	do{
-		if (PeekMessage(&msg,nullptr,0,0,PM_REMOVE))
+		// W pump: the retrieving function decides WM_CHAR encoding, and the A
+		// variant turns non-ASCII into '?'.
+		if (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))
 		{
 			TranslateMessage(&msg);
-			DispatchMessage(&msg);
+			DispatchMessageW(&msg);
 		}
 		else {
 
@@ -229,9 +239,11 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 			KeyLogger_Update();
 			MSLogger_Update();
 
-			// 验证用：F1 → hud, F2 → title。输入路由接入后删除。
-			if (KeyLogger_IsTrigger(KK_F1)) UI::ShowPage("hud");
-			if (KeyLogger_IsTrigger(KK_F2)) UI::ShowPage("title");
+			// UI input: drain UI_InputQueue and dispatch to Ultralight per
+			// InteractiveLevel. This call is meant to move into Game_Update
+			// (paired with the frame-start modal snapshot).
+			// (F1/F2 page-switch shortcuts moved into SCENE_UI_TEST's UITest_Update)
+			UI::ProcessInput();
 
 			Scene_Update(elapsed_time);
 
@@ -256,7 +268,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 			Scene_Draw();
 
-			UI::Render();   // 在 3D/2D 之上、Fade 之下（Fade 用于场景过渡，覆盖一切）
+			UI::Render();   // above 3D/2D, below Fade (Fade is the scene transition; covers everything)
 
 			Fade_Draw();
 

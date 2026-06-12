@@ -3,17 +3,17 @@
 
 namespace UI {
 
-// 把 Ultralight 的 BGRA 像素拷到 D3D11 动态纹理，再画全屏 quad。
-// Draw() 内部 save/restore 所有受影响的 pipeline state，调用者无需关心副作用。
+// Copies Ultralight's BGRA pixels into a D3D11 dynamic texture and draws it as a
+// full-screen triangle with premultiplied alpha. Draw() saves and restores every
+// pipeline state it touches.
 class D3D11BitmapRenderer {
 public:
     bool Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h);
     void Finalize();
 
-    // 从 Ultralight BitmapSurface 上传像素到 dynamic texture（DISCARD map）
+    // Rows beyond the texture size are clipped.
     void UpdateFromBitmap(const void* bgra, int w, int h, int row_bytes);
 
-    // 全屏 quad + premul alpha blend；前后 save/restore D3D11 state
     void Draw();
 
 private:

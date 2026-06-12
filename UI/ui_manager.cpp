@@ -1,6 +1,7 @@
 #include "ui_manager.h"
 #include "ui_d3d11_renderer.h"
 #include "ui_filesystem.h"
+#include "ui_input_queue.h"
 
 #include <Ultralight/Ultralight.h>
 #include <Ultralight/platform/Platform.h>
@@ -9,6 +10,11 @@
 #include <Ultralight/View.h>
 #include <Ultralight/Bitmap.h>
 #include <Ultralight/platform/Surface.h>
+#include <Ultralight/KeyEvent.h>
+#include <Ultralight/MouseEvent.h>
+#include <Ultralight/ScrollEvent.h>
+#include <Ultralight/Listener.h>
+#include <Ultralight/ConsoleMessage.h>
 #include <AppCore/Platform.h>
 
 #define WIN32_LEAN_AND_MEAN
@@ -21,8 +27,26 @@ namespace {
 ultralight::RefPtr<ultralight::Renderer> g_renderer;
 ultralight::RefPtr<ultralight::View>     g_view;
 UI::D3D11BitmapRenderer                  g_d3d_renderer;
-std::unique_ptr<UI::UIFileSystem>        g_filesystem;  // 需要长生命周期，Ultralight 持裸指针
+std::unique_ptr<UI::UIFileSystem>        g_filesystem;  // must outlive the View; Ultralight keeps a raw pointer
 int g_width = 0, g_height = 0;
+
+// Interactive at boot: the title page takes input.
+UI::InteractiveLevel g_interactiveLevel = UI::InteractiveLevel::Interactive;
+
+// JS console output → VS Output window; the Logger only covers engine logs.
+class UIViewListener : public ultralight::ViewListener {
+public:
+    void OnAddConsoleMessage(ultralight::View*,
+                             const ultralight::ConsoleMessage& msg) override {
+        std::string line = "[UI:console] ";
+        line += msg.message().utf8().data();
+        char loc[64];
+        wsprintfA(loc, "  (line %u)\n", msg.line_number());
+        line += loc;
+        OutputDebugStringA(line.c_str());
+    }
+};
+UIViewListener g_viewListener;
 
 std::string GetExeDirA() {
     char buf[MAX_PATH];
@@ -31,8 +55,8 @@ std::string GetExeDirA() {
     return s.substr(0, s.find_last_of("\\/")) + "\\";
 }
 
-// Debug: exe 在 game_client/x64/Debug/，ui_src 在 game_client/ → 往上两层
-// Release: ui_src 已镜像到 exe 同级的 resource/ui/
+// Debug:   exe is in game_client/x64/Debug/, ui_src is in game_client/ → two levels up
+// Release: ui_src has been mirrored to resource/ui/ next to the exe
 std::string GetUiRoot() {
 #if defined(_DEBUG) || defined(DEBUG)
     return GetExeDirA() + "..\\..\\ui_src";
@@ -49,17 +73,16 @@ void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h) {
     g_width  = w;
     g_height = h;
 
-    // 1. Config —— resource_path_prefix 必须 exe-relative，否则 CWD 不对就崩
+    // resource_path_prefix must be exe-relative, or a wrong CWD crashes.
     const std::string resPath = GetExeDirA() + "resources\\";
     ultralight::Config config;
     config.resource_path_prefix = resPath.c_str();
     ultralight::Platform::instance().set_config(config);
 
-    // 2. FileSystem —— 自己的实现，按 Debug/Release 切根目录
     g_filesystem = std::make_unique<UI::UIFileSystem>(GetUiRoot());
     ultralight::Platform::instance().set_file_system(g_filesystem.get());
 
-    // 3. FontLoader（必需，否则字体渲染不出来）
+    // Required: fonts won't render without it.
     ultralight::Platform::instance().set_font_loader(
         ultralight::GetPlatformFontLoader()
     );
@@ -76,8 +99,8 @@ void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h) {
     }
 
     ultralight::ViewConfig vc;
-    vc.is_accelerated = false;        // CPU / BitmapSurface 路径
-    vc.is_transparent = true;         // 让 HTML 未着色区域露出底下的 3D 场景
+    vc.is_accelerated = false;        // CPU / BitmapSurface path
+    vc.is_transparent = true;         // unpainted HTML regions reveal the 3D scene underneath
     vc.initial_device_scale = 1.0;
     g_view = g_renderer->CreateView((uint32_t)w, (uint32_t)h, vc, nullptr);
     if (!g_view) {
@@ -85,9 +108,10 @@ void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h) {
         return;
     }
 
+    g_view->set_view_listener(&g_viewListener);   // console.log → VS Output window
+
     g_view->LoadURL("file:///index.html");
 
-    // 6. D3D11 渲染器
     if (!g_d3d_renderer.Initialize(dev, ctx, w, h)) {
         OutputDebugStringA("[UI] D3D11BitmapRenderer::Initialize failed\n");
     }
@@ -97,35 +121,123 @@ void Render() {
     if (!g_renderer || !g_view) return;
 
     g_renderer->Update();
+
+    // Required: drives CSS transitions, rAF and repaint scheduling; without it
+    // repaints lag one input event behind.
+    g_renderer->RefreshDisplay(0);
+
     g_renderer->Render();
 
     auto* surface = static_cast<ultralight::BitmapSurface*>(g_view->surface());
     if (!surface) return;
 
-    void* pixels = surface->LockPixels();
-    if (pixels) {
-        g_d3d_renderer.UpdateFromBitmap(
-            pixels,
-            (int)surface->width(),
-            (int)surface->height(),
-            (int)surface->row_bytes()
-        );
+    if (!surface->dirty_bounds().IsEmpty()) {
+        void* pixels = surface->LockPixels();
+        if (pixels) {
+            g_d3d_renderer.UpdateFromBitmap(
+                pixels,
+                (int)surface->width(),
+                (int)surface->height(),
+                (int)surface->row_bytes()
+            );
+        }
+        surface->UnlockPixels();
+        surface->ClearDirtyBounds();
     }
-    surface->UnlockPixels();
 
     g_d3d_renderer.Draw();
 }
 
 void Finalize() {
     g_d3d_renderer.Finalize();
-    g_view     = nullptr;  // RefPtr 释放
+    g_view     = nullptr;
     g_renderer = nullptr;
     g_filesystem.reset();
 }
 
+void ProcessInput() {
+    UIInputEvent ev;
+
+    // Drain every frame, even in Display mode, or events pile up.
+    while (UIInput::Dequeue(ev)) {
+        if (!g_view) continue;
+
+        // Relative-mode mouse coordinates are meaningless; drop them.
+        if (ev.mouse_is_relative &&
+            (ev.type == UIInputType::MouseMove ||
+             ev.type == UIInputType::MouseDown ||
+             ev.type == UIInputType::MouseUp   ||
+             ev.type == UIInputType::Scroll)) {
+            continue;
+        }
+
+        if (g_interactiveLevel == UI::InteractiveLevel::Display) continue;
+
+        switch (ev.type) {
+        case UIInputType::KeyDown: {
+            // The Win32 constructor does NOT fill key_identifier; without it DOM
+            // e.key is "Unidentified".
+            ultralight::KeyEvent ke(ultralight::KeyEvent::kType_RawKeyDown,
+                                    ev.wparam, ev.lparam, ev.is_system_key);
+            ultralight::GetKeyIdentifierFromVirtualKeyCode(ke.virtual_key_code,
+                                                           ke.key_identifier);
+            g_view->FireKeyEvent(ke);
+            break;
+        }
+        case UIInputType::KeyUp: {
+            ultralight::KeyEvent ke(ultralight::KeyEvent::kType_KeyUp,
+                                    ev.wparam, ev.lparam, ev.is_system_key);
+            ultralight::GetKeyIdentifierFromVirtualKeyCode(ke.virtual_key_code,
+                                                           ke.key_identifier);
+            g_view->FireKeyEvent(ke);
+            break;
+        }
+        case UIInputType::Char: {
+            ultralight::KeyEvent ke(ultralight::KeyEvent::kType_Char,
+                                    ev.wparam, ev.lparam, false);
+            g_view->FireKeyEvent(ke);
+            break;
+        }
+        case UIInputType::MouseMove:
+        case UIInputType::MouseDown:
+        case UIInputType::MouseUp: {
+            ultralight::MouseEvent me;
+            me.type = (ev.type == UIInputType::MouseMove) ? ultralight::MouseEvent::kType_MouseMoved
+                    : (ev.type == UIInputType::MouseDown) ? ultralight::MouseEvent::kType_MouseDown
+                                                          : ultralight::MouseEvent::kType_MouseUp;
+            me.x      = ev.mouse_x;
+            me.y      = ev.mouse_y;
+            me.button = (ultralight::MouseEvent::Button)ev.mouse_button;
+            g_view->FireMouseEvent(me);
+            break;
+        }
+        case UIInputType::Scroll: {
+            ultralight::ScrollEvent se;
+            se.type    = ultralight::ScrollEvent::kType_ScrollByPixel;
+            se.delta_x = ev.scroll_delta_x;
+            se.delta_y = ev.scroll_delta_y;
+            g_view->FireScrollEvent(se);
+            break;
+        }
+        }
+    }
+}
+
+void SetInteractiveLevel(InteractiveLevel level) {
+    g_interactiveLevel = level;
+}
+
+InteractiveLevel GetInteractiveLevel() {
+    return g_interactiveLevel;
+}
+
+bool IsModalActive() {
+    return g_interactiveLevel == InteractiveLevel::Modal;
+}
+
 void ShowPage(const char* name) {
     if (!g_view || !name) return;
-    // 简单转义：避免单引号意外。
+    // Minimal escaping to guard against stray quotes.
     std::string js = "Router.show('";
     for (const char* p = name; *p; ++p) {
         if (*p == '\'' || *p == '\\') js += '\\';

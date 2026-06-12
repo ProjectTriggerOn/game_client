@@ -1,5 +1,15 @@
-<!-- title.html —— 注入到 #page-title 内的纯标记 -->
 <div class="title-root">
     <div class="title-logo">TRIGGER ON</div>
-    <div class="title-hint">Placeholder - press F1 to switch to HUD</div>
+    <div class="title-hint">Input test playground</div>
+
+    <!-- Input verification area: button (hover/click), text input (WM_CHAR),
+         scrollable list (wheel). Delete the whole .input-test block once verified
+         and replace it with the real menu. -->
+    <div class="input-test">
+        <button id="btn-test" type="button">CLICK ME — 0</button>
+        <input id="input-test" type="text" placeholder="type here...">
+        <div id="scroll-test">
+            <!-- rows populated by title.js -->
+        </div>
+    </div>
 </div>

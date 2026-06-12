@@ -1,21 +1,107 @@
 
 #include <algorithm>
+#include <windowsx.h>   // GET_X_LPARAM / GET_Y_LPARAM (signed; multi-monitor safe)
 #include "game_window.h"
 #include "config.h"
 
 #include "keyboard.h"
 #include "mouse.h"
+#include "ui_input_queue.h"
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
+// Copies Win32 input into the UI queue. It never consumes a message or decides
+// routing, so KeyLogger/MSLogger see everything too.
+static void UITap_ProcessMessage(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+	const bool rel = (Mouse_GetMode() == MOUSE_POSITION_MODE_RELATIVE);
 
-//Window info
-static constexpr char WINDOW_CLASS[] = "GameWindow";//メインウインドウクラス名
-static constexpr char TITLE[] = "Trigger On"; //タイトルバーのテキスト
+	switch (msg)
+	{
+	case WM_KEYDOWN: case WM_SYSKEYDOWN: {
+		UIInputEvent ev{};
+		ev.type          = UIInputType::KeyDown;
+		ev.is_system_key = (msg == WM_SYSKEYDOWN);
+		ev.wparam        = wp;
+		ev.lparam        = lp;
+		UIInput::Enqueue(ev);
+		break;
+	}
+	case WM_KEYUP: case WM_SYSKEYUP: {
+		UIInputEvent ev{};
+		ev.type          = UIInputType::KeyUp;
+		ev.is_system_key = (msg == WM_SYSKEYUP);
+		ev.wparam        = wp;
+		ev.lparam        = lp;
+		UIInput::Enqueue(ev);
+		break;
+	}
+	case WM_CHAR: {
+		UIInputEvent ev{};
+		ev.type   = UIInputType::Char;
+		ev.wparam = wp;
+		ev.lparam = lp;
+		UIInput::Enqueue(ev);
+		break;
+	}
+	case WM_MOUSEMOVE: {
+		UIInputEvent ev{};
+		ev.type              = UIInputType::MouseMove;
+		ev.mouse_x           = (int16_t)GET_X_LPARAM(lp);
+		ev.mouse_y           = (int16_t)GET_Y_LPARAM(lp);
+		ev.mouse_is_relative = rel;
+		UIInput::Enqueue(ev);
+		break;
+	}
+	case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: case WM_RBUTTONDOWN: {
+		UIInputEvent ev{};
+		ev.type              = UIInputType::MouseDown;
+		ev.mouse_button      = (msg == WM_LBUTTONDOWN) ? 1u : (msg == WM_MBUTTONDOWN) ? 2u : 3u;
+		ev.mouse_x           = (int16_t)GET_X_LPARAM(lp);
+		ev.mouse_y           = (int16_t)GET_Y_LPARAM(lp);
+		ev.mouse_is_relative = rel;
+		UIInput::Enqueue(ev);
+		break;
+	}
+	case WM_LBUTTONUP: case WM_MBUTTONUP: case WM_RBUTTONUP: {
+		UIInputEvent ev{};
+		ev.type              = UIInputType::MouseUp;
+		ev.mouse_button      = (msg == WM_LBUTTONUP) ? 1u : (msg == WM_MBUTTONUP) ? 2u : 3u;
+		ev.mouse_x           = (int16_t)GET_X_LPARAM(lp);
+		ev.mouse_y           = (int16_t)GET_Y_LPARAM(lp);
+		ev.mouse_is_relative = rel;
+		UIInput::Enqueue(ev);
+		break;
+	}
+	case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: {
+		// Wheel messages carry screen coordinates, unlike WM_MOUSEMOVE.
+		POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+		ScreenToClient(hWnd, &pt);
+		const int deltaPx = MulDiv(GET_WHEEL_DELTA_WPARAM(wp), 100, WHEEL_DELTA); // ≈100px per notch
+		UIInputEvent ev{};
+		ev.type              = UIInputType::Scroll;
+		ev.mouse_x           = (int16_t)pt.x;
+		ev.mouse_y           = (int16_t)pt.y;
+		ev.mouse_is_relative = rel;
+		if (msg == WM_MOUSEWHEEL) ev.scroll_delta_y = (int16_t)deltaPx;
+		else                      ev.scroll_delta_x = (int16_t)deltaPx;
+		UIInput::Enqueue(ev);
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+
+// Registered with the W API: UI text input needs UTF-16 WM_CHAR, and an ANSI
+// window turns non-ASCII into '?'. It must pair with DefWindowProcW.
+static constexpr wchar_t WINDOW_CLASS[] = L"GameWindow";
+static constexpr wchar_t TITLE[] = L"Trigger On";
 
 HWND GameWindow_Generate(HINSTANCE hInstance)
 {
-	WNDCLASSEX wcex{};
-	wcex.cbSize = sizeof(WNDCLASSEX);
+	WNDCLASSEXW wcex{};
+	wcex.cbSize = sizeof(WNDCLASSEXW);
 	wcex.lpfnWndProc = WndProc;
 	wcex.hInstance = hInstance;
 	wcex.hIcon = LoadIcon(hInstance, IDI_APPLICATION);
@@ -24,7 +110,7 @@ HWND GameWindow_Generate(HINSTANCE hInstance)
 	wcex.lpszMenuName = nullptr;
 	wcex.lpszClassName = WINDOW_CLASS;
 	wcex.hIconSm = LoadIcon(wcex.hInstance, IDI_APPLICATION);
-	RegisterClassEx(&wcex);
+	RegisterClassExW(&wcex);
 
 	const int SCREEN_WIDTH  = Config::GetInstance().GetInt("client", "window_width",  1920);
 	const int SCREEN_HEIGHT = Config::GetInstance().GetInt("client", "window_height", 1080);
@@ -47,7 +133,7 @@ HWND GameWindow_Generate(HINSTANCE hInstance)
 	const int WINDOW_X = std::max((desktop_width - WINDOW_WIDTH) / 2, 0);
 	const int WINDOW_Y = std::max((desktop_height - WINDOW_HEIGHT) / 2, 0);
 
-	HWND hWnd = CreateWindow(
+	HWND hWnd = CreateWindowW(
 		WINDOW_CLASS,
 		TITLE,
 		WINDOW_STYLE,
@@ -63,6 +149,8 @@ HWND GameWindow_Generate(HINSTANCE hInstance)
 }
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
+	UITap_ProcessMessage(hWnd, message, wParam, lParam);
+
 	switch (message)
 	{
 
@@ -87,7 +175,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_WINDOWPOSCHANGED:
 	case WM_DISPLAYCHANGE:
 		Mouse_RefreshClipRect();
-		return DefWindowProc(hWnd, message, wParam, lParam);
+		return DefWindowProcW(hWnd, message, wParam, lParam);
     case WM_KEYDOWN:
         // ESC is handled by the game loop (toggles settings menu)
      case WM_SYSKEYDOWN:
@@ -98,7 +186,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_CLOSE:
 		Mouse_SetMode(MOUSE_POSITION_MODE_ABSOLUTE);
 		Mouse_SetVisible(true);
-		if (MessageBox(hWnd, "exit?", "Over", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON1) == IDOK) {
+		if (MessageBoxW(hWnd, L"exit?", L"Over", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON1) == IDOK) {
 			DestroyWindow(hWnd);
 		}
 		break;
@@ -106,8 +194,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		PostQuitMessage(0);
 		break;
 	default:
-		//通常のメッセ - ジ処理はこの関数に任せる
-		return DefWindowProc(hWnd, message, wParam, lParam);
+		// W variant to match the Unicode window class.
+		return DefWindowProcW(hWnd, message, wParam, lParam);
 	}
 	return 0;
 }
