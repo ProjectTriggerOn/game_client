@@ -51,6 +51,7 @@
 #include "game.h"
 #include "map.h"
 #include "mouse_policy.h"
+#include "ui_policy.h"
 #include "ui_manager.h"
 
 
@@ -246,42 +247,19 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 			KeyLogger_Update();
 			MSLogger_Update();
 
-			// UI input: drain UI_InputQueue and dispatch to Ultralight per
-			// InteractiveLevel. This call is meant to move into Game_Update
-			// (paired with the frame-start modal snapshot).
-			// (F1/F2 page-switch shortcuts moved into SCENE_UI_TEST's UITest_Update)
+			// Every scene, every frame.
 			UI::ProcessInput();
-
-			// Dev shortcut: F9 hot-toggles SCENE_UI_TEST ↔ SCENE_GAME at runtime
-			// (no config edit / restart). UI level + page follow the scene.
-			// Temporary until GameState drives all of this.
-			if (KeyLogger_IsTrigger(KK_F9))
-			{
-				if (Scene_GetCurrent() == SCENE_UI_TEST)
-				{
-					Scene_Change(SCENE_GAME);
-					UI::SetInteractiveLevel(UI::InteractiveLevel::Display);
-					UI::ShowPageDeferred("hud");
-				}
-				else
-				{
-					Scene_Change(SCENE_UI_TEST);
-					UI::SetInteractiveLevel(UI::InteractiveLevel::Interactive);
-					UI::ShowPageDeferred("title");
-				}
-			}
 
 			Scene_Update(elapsed_time);
 
-			// Derive cursor mode/visibility from (scene, GameState, UI modal) —
-			// runs after Scene_Update so this frame's state flips are reflected.
-			// Sole owner of Mouse_SetMode/SetVisible; see Game/mouse_policy.h.
+			// The sole owners of cursor state and UI input level/page. After
+			// Scene_Update so this frame's state changes are seen.
 			MousePolicy_Apply();
+			UIPolicy_Apply();
 
-			// Input sampling and mock-server simulation only run during gameplay.
-			// In other scenes (ui_test): typing WASD into a UI text field must not
-			// drive the server-side player, and the mock world stays frozen.
-			// ENet PollEvents always runs to keep the connection alive.
+			// Input sampling and the mock simulation run only in the game scene, so
+			// typing into a UI text field elsewhere can't move the player. ENet
+			// PollEvents always runs to keep the connection alive.
 			const bool inGameScene = (Scene_GetCurrent() == SCENE_GAME);
 
 			if (inGameScene)

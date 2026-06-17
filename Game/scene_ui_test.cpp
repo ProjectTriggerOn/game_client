@@ -5,14 +5,9 @@
 
 void UITest_Initialize()
 {
-    // UI consumes all input. Cursor mode follows automatically: MousePolicy_Apply
-    // gives every non-game scene a free, visible cursor.
-    UI::SetInteractiveLevel(UI::InteractiveLevel::Interactive);
-
-    // Note: the View's DOM is most likely not ready yet (LoadURL is async),
-    // so do NOT call UI::ShowPage here — router.js shows the title page itself
-    // once it finishes initializing. The proper "C++ waits for DOM ready, then
-    // pushes state" flow needs the OnDOMReady callback.
+    // UIPolicy_Apply and MousePolicy_Apply set the input level and cursor. The
+    // DOM may not be ready yet (LoadURL is async); router.js shows the title page
+    // itself once it loads.
 }
 
 void UITest_Finalize()
@@ -23,9 +18,13 @@ void UITest_Update(double elapsed_time)
 {
     (void)elapsed_time;
 
-    // Page-switch shortcuts (temporary, until game.setState drives pages)
-    if (KeyLogger_IsTrigger(KK_F1)) UI::ShowPage("hud");
-    if (KeyLogger_IsTrigger(KK_F2)) UI::ShowPage("title");
+    // Page preview. UIPolicy_Apply only forces a page on entry for non-game
+    // scenes, so these switches stick, including for in-game pages. F5-F8 rather
+    // than F1-F4 because F1 is the in-game debug-collision toggle.
+    if (KeyLogger_IsTrigger(KK_F5)) UI::ShowPage("title");
+    if (KeyLogger_IsTrigger(KK_F6)) UI::ShowPage("hud");
+    if (KeyLogger_IsTrigger(KK_F7)) UI::ShowPage("pause");
+    if (KeyLogger_IsTrigger(KK_F8)) UI::ShowPage("settings");
 }
 
 void UITest_Draw()
