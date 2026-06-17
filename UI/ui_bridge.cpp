@@ -2,6 +2,7 @@
 #include "ui_manager.h"
 #include "config.h"
 #include "scene.h"
+#include "game.h"
 
 #include <Ultralight/View.h>
 #include <AppCore/JSHelpers.h>
@@ -13,6 +14,31 @@
 namespace {
 
 using namespace ultralight;
+
+ultralight::View* g_bridgeView = nullptr;
+
+// Call window.<fnName>(a, b) if defined. Looked up fresh each call so no stale
+// JSFunction survives a navigation.
+void CallJsFn2(const char* fnName, double a, double b) {
+    if (!g_bridgeView) return;
+    auto ctx = g_bridgeView->LockJSContext();
+    SetJSContext(*ctx);
+    JSObject global = JSGlobalObject();
+    if (!global.HasProperty(fnName)) return;
+
+    // Keep `auto`: operator[] returns a lazily-resolved JSPropertyValue, and
+    // slicing it into a plain JSValue yields an empty value ("not a function").
+    auto prop = global[fnName];
+    if (!prop.IsFunction()) return;
+
+    JSFunction fn = prop.ToFunction();
+    if (!fn.IsValid()) return;
+
+    JSArgs args;
+    args.push_back(JSValue(a));
+    args.push_back(JSValue(b));
+    fn(args);
+}
 
 std::string JSValueToStdString(const JSValue& v) {
     String s = ((JSValue&)v).ToString();
@@ -42,6 +68,7 @@ namespace Bridge {
 
 void Register(ultralight::View* view) {
     if (!view) return;
+    g_bridgeView = view;
 
     auto ctx = view->LockJSContext();
     SetJSContext(*ctx);
@@ -49,15 +76,30 @@ void Register(ultralight::View* view) {
     JSValue gameVal = JSEval("window.game = window.game || {}; window.game");
     JSObject game = gameVal.ToObject();
 
-    // --- state / app control -------------------------------------------------
+    // Menu verbs change GameState only; UIPolicy_Apply derives the page and
+    // input level from it. Never touch the Router or InteractiveLevel here.
 
+    game["resume"] = (JSCallback)[](const JSObject&, const JSArgs&) {
+        DebugLog("[UI:bridge] game.resume", "");
+        Game_SetState(PLAY);
+    };
+
+    game["openSettings"] = (JSCallback)[](const JSObject&, const JSArgs&) {
+        DebugLog("[UI:bridge] game.openSettings", "");
+        Game_SetState(SETTING);
+    };
+
+    game["backToPause"] = (JSCallback)[](const JSObject&, const JSArgs&) {
+        DebugLog("[UI:bridge] game.backToPause", "");
+        Game_SetState(PAUSE);
+    };
+
+    // Page preview for the ui_test sandbox. Does not touch GameState; in
+    // SCENE_GAME the policy would override it next frame anyway.
     game["setState"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
         if (args.empty()) return;
         const std::string name = JSValueToStdString(args[0]);
-        DebugLog("[UI:bridge] game.setState ", name);
-        // Echo straight back to the Router (deferred to avoid JS
-        // re-entrancy). Real GameState transitions should replace this
-        // that drive Router via Push::State.
+        DebugLog("[UI:bridge] game.setState (sandbox preview) ", name);
         UI::ShowPageDeferred(name.c_str());
     };
 
@@ -68,20 +110,16 @@ void Register(ultralight::View* view) {
 
     game["startLocalGame"] = (JSCallback)[](const JSObject&, const JSArgs&) {
         DebugLog("[UI:bridge] game.startLocalGame", "");
-        // Scene transition applies at end of frame (Scene_Refresh); the HUD page
-        // switch is deferred to next Render. TODO: full GameState wiring.
+        // Scene transition applies at end of frame (Scene_Refresh); Game_Initialize
+        // sets GameState=PLAY, and UIPolicy_Apply derives the HUD page + level.
         Scene_Change(SCENE_GAME);
-        UI::SetInteractiveLevel(UI::InteractiveLevel::Display);
-        UI::ShowPageDeferred("hud");
     };
 
     game["returnToTitle"] = (JSCallback)[](const JSObject&, const JSArgs&) {
         DebugLog("[UI:bridge] game.returnToTitle", "");
-        // Returns to the UI sandbox scene for now (the real title scene flow
-        // arrives later). TODO: network teardown.
+        // Back to the UI sandbox scene; UIPolicy_Apply restores title + Interactive.
+        // TODO(lobby): real title scene + network teardown.
         Scene_Change(SCENE_UI_TEST);
-        UI::SetInteractiveLevel(UI::InteractiveLevel::Interactive);
-        UI::ShowPageDeferred("title");
     };
 
     game["getConfig"] = (JSCallbackWithRetval)[](const JSObject&, const JSArgs& args) -> JSValue {
@@ -125,6 +163,18 @@ void Register(ultralight::View* view) {
     };
 
     DebugLog("[UI:bridge] game.* registered", "");
+}
+
+void Unbind() {
+    g_bridgeView = nullptr;
+}
+
+void PushHealth(int current, int maxHp) {
+    CallJsFn2("onHealthChanged", (double)current, (double)maxHp);
+}
+
+void PushAmmo(int current, int reserve) {
+    CallJsFn2("onAmmoChanged", (double)current, (double)reserve);
 }
 
 }  // namespace Bridge

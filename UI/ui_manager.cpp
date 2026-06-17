@@ -65,6 +65,15 @@ UILoadListener g_loadListener;
 // next Render to avoid re-entrant script evaluation.
 std::string g_deferredPage;
 
+// Push* only stores; the JS call is flushed inside Render. Calling JS via
+// LockJSContext from outside Render leaves the global JS context dangling,
+// silently failing and corrupting later JS calls.
+struct PendingHud {
+    bool healthDirty = false; int health = 0, healthMax = 0;
+    bool ammoDirty   = false; int ammo = 0, ammoReserve = 0;
+};
+PendingHud g_pendingHud;
+
 std::string GetExeDirA() {
     char buf[MAX_PATH];
     GetModuleFileNameA(nullptr, buf, MAX_PATH);
@@ -144,6 +153,15 @@ void Render() {
         ShowPage(page.c_str());
     }
 
+    if (g_pendingHud.healthDirty) {
+        UI::Bridge::PushHealth(g_pendingHud.health, g_pendingHud.healthMax);
+        g_pendingHud.healthDirty = false;
+    }
+    if (g_pendingHud.ammoDirty) {
+        UI::Bridge::PushAmmo(g_pendingHud.ammo, g_pendingHud.ammoReserve);
+        g_pendingHud.ammoDirty = false;
+    }
+
     g_renderer->Update();
 
     // Required: drives CSS transitions, rAF and repaint scheduling; without it
@@ -173,10 +191,20 @@ void Render() {
 }
 
 void Finalize() {
+    UI::Bridge::Unbind();
     g_d3d_renderer.Finalize();
     g_view     = nullptr;
     g_renderer = nullptr;
     g_filesystem.reset();
+}
+
+void PushHealth(int current, int maxHp) {
+    g_pendingHud.health = current; g_pendingHud.healthMax = maxHp;
+    g_pendingHud.healthDirty = true;
+}
+void PushAmmo(int current, int reserve) {
+    g_pendingHud.ammo = current; g_pendingHud.ammoReserve = reserve;
+    g_pendingHud.ammoDirty = true;
 }
 
 void ProcessInput() {
