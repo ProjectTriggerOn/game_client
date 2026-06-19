@@ -1,13 +1,11 @@
-<!-- hud.html — bare markup injected into #page-hud -->
-<!-- crosshair is drawn natively, not here -->
+<!-- The crosshair is drawn natively, not here. -->
 
 <div class="hud-bottom-left">
     <div class="hud-hp-label">HP</div>
     <div class="hud-hp-bar">
         <div class="hud-hp-fill"></div>
     </div>
-    <!-- sentinel placeholders: replaced by the first C++ push (proves the
-         push channel works; if they stay "--" the push never arrived) -->
+    <!-- Placeholders until the first C++ push; if they stay "--", no push arrived. -->
     <div class="hud-hp-text">-- / --</div>
 </div>
 

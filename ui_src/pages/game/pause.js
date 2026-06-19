@@ -1,4 +1,7 @@
-// pause.js — self-contained IIFE; exposes only PagePause = { onEnter, onExit }
+// Exposes PagePause = { onEnter, onExit }. The buttons only change GameState
+// through game.* verbs; C++ UIPolicy_Apply derives the page and input level from
+// GameState. Esc belongs to gameplay, so there is no key handler here (two
+// consumers would ping-pong).
 //
 // The pause menu only changes GameState via game.* verbs; the active page and
 // input level are derived from GameState by UIPolicy_Apply (C++). ESC is owned

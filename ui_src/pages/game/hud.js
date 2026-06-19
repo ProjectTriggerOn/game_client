@@ -1,9 +1,7 @@
-// hud.js — self-contained IIFE; exposes only PageHud = { onEnter, onExit }
-//
-// HUD data is pushed from C++ each gameplay frame via window.on*Changed
-// These handlers are global (not gated on onEnter) so a push that
-// arrives before the page is shown still updates the DOM. They no-op safely if
-// the markup hasn't been injected yet.
+// Exposes PageHud = { onEnter, onExit }. HUD data is pushed from C++ every
+// gameplay frame via window.on*Changed. The handlers are global rather than tied
+// to onEnter so a push before the page is shown still lands, and they no-op
+// until the markup is injected.
 
 (function () {
     function setText(selector, text) {
