@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!--
+  Browser dev entry point. Same as index.html except that dev/mock_bridge.js
+  loads first to stub out game.* and add a dev overlay.
+
+  Serve it over HTTP (VS Code Live Server, or from the command line):
+    cd game_client/ui_src
+    python -m http.server 8000
+    # browse to http://127.0.0.1:8000/dev.html
+
+  Opened via file://, fetch('pages/...') is blocked by CORS and the screen
+  stays blank.
+-->
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>TriggerOn UI [DEV]</title>
+    <link rel="stylesheet" href="shared.css">
+    <link rel="stylesheet" href="pages/title.css">
+    <link rel="stylesheet" href="pages/settings.css">
+    <link rel="stylesheet" href="pages/game/hud.css">
+    <link rel="stylesheet" href="pages/game/pause.css">
+    <style>
+        /* No 3D scene underneath in the browser, so give the transparent UI
+           a dark backdrop. */
+        html, body { background: #2a2a2a; }
+    </style>
+</head>
+<body>
+    <div id="page-title"    class="page hidden"></div>
+    <div id="page-settings" class="page hidden overlay"></div>
+    <div id="page-hud"      class="page hidden"></div>
+    <div id="page-pause"    class="page hidden overlay"></div>
+
+    <!-- Must load before router.js and the page JS so game.* exists when they start. -->
+    <script src="dev/mock_bridge.js"></script>
+
+    <script src="pages/title.js"></script>
+    <script src="pages/settings.js"></script>
+    <script src="pages/game/hud.js"></script>
+    <script src="pages/game/pause.js"></script>
+    <script src="router.js"></script>
+</body>
+</html>

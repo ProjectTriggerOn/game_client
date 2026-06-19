@@ -49,6 +49,10 @@
 #include "config.h"
 #include "debug_log.h"
 #include "game.h"
+#include "map.h"
+#include "mouse_policy.h"
+#include "ui_policy.h"
+#include "ui_manager.h"
 
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -108,6 +112,22 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 	Fade_Initialize();
 
+	// UI: after Fade, before Scene. GetClientRect gives physical pixels.
+	{
+		RECT rc{};
+		GetClientRect(hWnd, &rc);
+		UI::Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext(),
+		               rc.right - rc.left, rc.bottom - rc.top);
+	}
+
+	// [debug].start_scene = "game" | "title" | "ui_test" | "editor"
+	{
+		const std::string bootScene = Config::GetInstance().GetString("debug", "start_scene", "game");
+		if      (bootScene == "ui_test") Scene_SetBootScene(SCENE_UI_TEST);
+		else if (bootScene == "title")   Scene_SetBootScene(SCENE_TITLE);
+		else                             Scene_SetBootScene(SCENE_GAME);
+	}
+
 	Scene_Initialize();
 
 	g_NetworkMode = Config::GetInstance().GetString("network", "mode", "mock");
@@ -130,7 +150,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 	}
 	else
 	{
-		// Mock mode: local in-process server (default)
+		// Colliders must exist before the mock server starts. Game_Initialize
+		// also registers them, but only on game-scene entry; booting into another
+		// scene would otherwise let the server drop the player through an empty
+		// world. Idempotent.
+		Map_RegisterColliders(*Game_GetCollisionWorld());
+
 		g_MockNetwork.Initialize();
 		g_MockServer.Initialize(&g_MockNetwork, Game_GetCollisionWorld());
 		g_pNetwork = &g_MockNetwork;
@@ -197,10 +222,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 
 	do{
-		if (PeekMessage(&msg,nullptr,0,0,PM_REMOVE))
+		// W pump: the retrieving function decides WM_CHAR encoding, and the A
+		// variant turns non-ASCII into '?'.
+		if (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))
 		{
 			TranslateMessage(&msg);
-			DispatchMessage(&msg);
+			DispatchMessageW(&msg);
 		}
 		else {
 
@@ -220,15 +247,31 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 			KeyLogger_Update();
 			MSLogger_Update();
 
+			// Every scene, every frame.
+			UI::ProcessInput();
+
 			Scene_Update(elapsed_time);
 
-			g_InputProducer.Update();
+			// The sole owners of cursor state and UI input level/page. After
+			// Scene_Update so this frame's state changes are seen.
+			MousePolicy_Apply();
+			UIPolicy_Apply();
+
+			// Input sampling and the mock simulation run only in the game scene, so
+			// typing into a UI text field elsewhere can't move the player. ENet
+			// PollEvents always runs to keep the connection alive.
+			const bool inGameScene = (Scene_GetCurrent() == SCENE_GAME);
+
+			if (inGameScene)
+			{
+				g_InputProducer.Update();
+			}
 
 			if (g_NetworkMode == "local" || g_NetworkMode == "remote")
 			{
 				g_ENetNetwork.PollEvents();
 			}
-			else
+			else if (inGameScene)
 			{
 				g_MockServer.Update(elapsed_time);
 			}
@@ -242,6 +285,9 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 			Sprite_Begin();
 
 			Scene_Draw();
+
+			UI::Render();   // above 3D/2D, below Fade (Fade is the scene transition; covers everything)
+
 			Fade_Draw();
 
 
@@ -281,6 +327,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 	Cube_Finalize();
 
 	Scene_Finalize();
+
+	UI::Finalize();
 
 	Fade_Finalize();
 

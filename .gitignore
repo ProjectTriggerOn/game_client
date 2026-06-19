@@ -361,10 +361,16 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsdFodyWeavers.xsd
+
+# Compiled shader objects (FxCompile output, copied by post-build)
 *.cso
-*.cso
-resource/shader/shader_vertex_field.cso
-resource/shader/shader_vertex_3d.cso
-resource/shader/shader_vertex_2d.cso
-resource/shader/shader_pixel_field.cso
-resource/shader/shader_pixel_2d.cso
+
+# Ultralight post-build output (mirrored from ui_src/ on Release)
+resource/ui/
+
+# Machine-written user settings (overrides config.toml; see Core/config.h)
+user_settings.toml
+user_settings.toml.tmp
+
+# Ultralight engine log (written to CWD by GetDefaultLogger)
+ultralight.log
