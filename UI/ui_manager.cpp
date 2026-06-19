@@ -3,6 +3,7 @@
 #include "ui_filesystem.h"
 #include "ui_input_queue.h"
 #include "ui_bridge.h"
+#include "ui_hot_reload.h"
 
 #include <Ultralight/Ultralight.h>
 #include <Ultralight/platform/Platform.h>
@@ -142,10 +143,20 @@ void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h) {
     if (!g_d3d_renderer.Initialize(dev, ctx, w, h)) {
         OutputDebugStringA("[UI] D3D11BitmapRenderer::Initialize failed\n");
     }
+
+    // Watch the same dir the FileSystem reads.
+#if defined(_DEBUG) || defined(DEBUG)
+    HotReload::Start(GetUiRoot().c_str());
+#endif
 }
 
 void Render() {
     if (!g_renderer || !g_view) return;
+
+    // Before any other JS interaction this frame.
+#if defined(_DEBUG) || defined(DEBUG)
+    HotReload::Poll();
+#endif
 
     if (!g_deferredPage.empty()) {
         std::string page;
@@ -191,6 +202,9 @@ void Render() {
 }
 
 void Finalize() {
+#if defined(_DEBUG) || defined(DEBUG)
+    HotReload::Stop();     // join the watcher thread before we tear down the view
+#endif
     UI::Bridge::Unbind();
     g_d3d_renderer.Finalize();
     g_view     = nullptr;
@@ -296,6 +310,22 @@ void ShowPage(const char* name) {
     // Minimal escaping to guard against stray quotes.
     std::string js = "Router.show('";
     for (const char* p = name; *p; ++p) {
+        if (*p == '\'' || *p == '\\') js += '\\';
+        js += *p;
+    }
+    js += "')";
+    g_view->EvaluateScript(ultralight::String(js.c_str()));
+}
+
+void ReloadView() {
+    if (!g_view) return;
+    g_view->Reload();
+}
+
+void ReloadStyles(const char* relPath) {
+    if (!g_view || !relPath) return;
+    std::string js = "window.reloadCSS && window.reloadCSS('";
+    for (const char* p = relPath; *p; ++p) {
         if (*p == '\'' || *p == '\\') js += '\\';
         js += *p;
     }

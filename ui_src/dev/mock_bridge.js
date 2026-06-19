@@ -79,6 +79,11 @@
         getVersion() {
             return 'mock-dev / ' + new Date().toISOString().slice(0, 10);
         },
+        // Stands in for C++ UIPolicy_DerivePage. There is no GameState in the
+        // browser, so it always boots to title.
+        getBootPage() {
+            return 'title';
+        },
         log(msg) {
             console.log('[ui]', msg);
         },

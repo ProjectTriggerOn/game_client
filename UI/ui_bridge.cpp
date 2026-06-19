@@ -1,5 +1,6 @@
 #include "ui_bridge.h"
 #include "ui_manager.h"
+#include "ui_policy.h"
 #include "config.h"
 #include "scene.h"
 #include "game.h"
@@ -155,6 +156,12 @@ void Register(ultralight::View* view) {
 
     game["getVersion"] = (JSCallbackWithRetval)[](const JSObject&, const JSArgs&) -> JSValue {
         return JSValue(__DATE__ " " __TIME__);
+    };
+
+    // router.js boots (including after a hot reload) onto the page for the
+    // current state; UIPolicy's trackers survive a reload and would not re-push.
+    game["getBootPage"] = (JSCallbackWithRetval)[](const JSObject&, const JSArgs&) -> JSValue {
+        return JSValue(UIPolicy_DerivePage());
     };
 
     game["log"] = (JSCallback)[](const JSObject&, const JSArgs& args) {

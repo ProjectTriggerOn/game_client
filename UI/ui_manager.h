@@ -39,4 +39,14 @@ void ShowPage(const char* name);
 // from inside a JS callback (no re-entrant script evaluation).
 void ShowPageDeferred(const char* name);
 
+// Hot reload, called by UI::HotReload::Poll on the main thread. These live here
+// so the hot-reload module stays free of Ultralight headers.
+
+// Full reload; router.js re-boots onto game.getBootPage(), not always 'title'.
+void ReloadView();
+
+// Stylesheet-only refresh. `relPath` is forward-slashed, relative to ui_src
+// (e.g. "pages/game/hud.css").
+void ReloadStyles(const char* relPath);
+
 }  // namespace UI

@@ -72,7 +72,9 @@
     window.reloadCSS = function (path) {
         const links = document.querySelectorAll('link[rel=stylesheet]');
         for (const l of links) {
-            if (l.href.endsWith(path)) {
+            // Match the query-stripped href: after the first reload the link
+            // already carries a ?t= cache-bust.
+            if (l.href.split('?')[0].endsWith(path)) {
                 const clone = l.cloneNode();
                 clone.href = l.href.split('?')[0] + '?t=' + Date.now();
                 l.parentNode.replaceChild(clone, l);
@@ -83,7 +85,10 @@
 
     window.Router = Router;
 
-    // Startup: fetch every page's markup → inject into its div → show title.
+    // Startup: inject every page's markup, then show the boot page. It comes
+    // from C++ (game.getBootPage) so a hot-reload View::Reload lands on the page
+    // matching the current GameState; 'title' in the browser harness or before
+    // the bridge is bound.
     Router.ready = (async function init() {
         try {
             await Promise.all(names().map(async (name) => {
@@ -96,7 +101,7 @@
                 el(name).innerHTML = await res.text();
             }));
             console.log('[Router] all pages loaded');
-            Router.show('title');
+            Router.show(window.game?.getBootPage?.() || 'title');
         } catch (e) {
             console.error('[Router] init failed:', e);
         }

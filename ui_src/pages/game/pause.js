@@ -3,28 +3,25 @@
 // GameState. Esc belongs to gameplay, so there is no key handler here (two
 // consumers would ping-pong).
 //
-// The pause menu only changes GameState via game.* verbs; the active page and
-// input level are derived from GameState by UIPolicy_Apply (C++). ESC is owned
-// by gameplay (no key handler here) to avoid dual-consumer ping-pong.
+// Clicks are delegated on the always-present #page-pause container and bound
+// once at load. Binding in onEnter would be fragile: Router.show skips onEnter
+// when the page is already current, so a failed bind would never be retried.
 
 (function () {
-    let bound = false;
+    const VERBS = {
+        'pause-resume':   () => window.game?.resume?.(),
+        'pause-settings': () => window.game?.openSettings?.(),
+        'pause-quit':     () => window.game?.returnToTitle?.(),
+    };
 
-    function bindOnce() {
-        if (bound) return;
-        const resume = document.getElementById('pause-resume');
-        if (!resume) return;            // markup not injected yet; retry on next onEnter
-        bound = true;
+    document.getElementById('page-pause')?.addEventListener('click', (e) => {
+        for (const id in VERBS) {
+            if (e.target.closest('#' + id)) { VERBS[id](); return; }
+        }
+    });
 
-        resume.addEventListener('click', () => window.game?.resume?.());
-        document.getElementById('pause-settings')
-            ?.addEventListener('click', () => window.game?.openSettings?.());
-        document.getElementById('pause-quit')
-            ?.addEventListener('click', () => window.game?.returnToTitle?.());
-    }
-
-    function onEnter() { console.log('[PagePause] enter'); bindOnce(); }
-    function onExit()  { console.log('[PagePause] exit'); }
-
-    window.PagePause = { onEnter, onExit };
+    window.PagePause = {
+        onEnter() { console.log('[PagePause] enter'); },
+        onExit()  { console.log('[PagePause] exit'); },
+    };
 })();
