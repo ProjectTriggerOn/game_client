@@ -20,6 +20,11 @@ public:
     void Initialize(INetwork* pNetwork, CollisionWorld* pCollisionWorld = nullptr);
     void Finalize();
 
+    // Starts a fresh match (player, bots, tick and timers reset), keeping the
+    // pointers from Initialize. Call on every game-scene entry so a new game
+    // doesn't resume the previous one's frozen state.
+    void ResetSession();
+
     // Every render frame; runs as many fixed ticks as have accumulated.
     void Update(double deltaTime);
 

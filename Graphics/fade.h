@@ -8,6 +8,10 @@ void Fade_Finalize();
 void Fade_Update(double elapsed_time);
 void Fade_Draw();
 
+// Drops any fade (state -> NONE) without reloading the texture, so a lingering
+// death/respawn overlay can't bleed across a scene transition.
+void Fade_Reset();
+
 void Fade_Start(double time, bool isFadeout, DirectX::XMFLOAT3 color = { 0.0f,0.0f,0.0f });
 
 enum FadeState : int

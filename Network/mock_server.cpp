@@ -95,6 +95,12 @@ void MockServer::Finalize()
     m_pNetwork = nullptr;
 }
 
+void MockServer::ResetSession()
+{
+    // Initialize() resets all state and allocates nothing.
+    Initialize(m_pNetwork, m_pCollisionWorld);
+}
+
 void MockServer::Update(double deltaTime)
 {
     if (!m_pNetwork) return;

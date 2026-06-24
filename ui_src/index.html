@@ -15,6 +15,14 @@
     <div id="page-hud"      class="page hidden"></div>
     <div id="page-pause"    class="page hidden overlay"></div>
 
+    <!-- Loading curtain, toggled by C++ via UI::SetCurtain (window.Curtain in
+         router.js) to mask the Scene_Initialize hitch. Not a .page, so it stays
+         above whatever page is shown while the scene swaps behind it. -->
+    <div id="curtain">
+        <div class="curtain-spinner"></div>
+        <div class="curtain-label">LOADING</div>
+    </div>
+
     <!-- Page JS (IIFEs defining the PageXxx hooks) -->
     <script src="pages/title.js"></script>
     <script src="pages/settings.js"></script>

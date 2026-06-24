@@ -29,6 +29,12 @@ void Fade_Finalize()
 {
 }
 
+void Fade_Reset()
+{
+	g_State = FADE_STATE_NONE;
+	g_Alpha = 0.0f;
+}
+
 void Fade_Update(double elapsed_time)
 {
 	if (g_State <= FADE_STATE_FINISHED_OUT)return;
