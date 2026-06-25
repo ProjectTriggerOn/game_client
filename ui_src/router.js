@@ -85,6 +85,16 @@
 
     window.Router = Router;
 
+    // Loading curtain: a top-most overlay outside the Router pages, so it stays
+    // up across the page/scene switch underneath. C++ toggles it
+    // (UI::SetCurtain) to mask the scene-transition hitch; the fade is CSS
+    // (#curtain in shared.css). #curtain is static markup in index.html, so it
+    // exists from DOMReady without waiting on the page fetches.
+    window.Curtain = {
+        show() { document.getElementById('curtain')?.classList.add('visible'); },
+        hide() { document.getElementById('curtain')?.classList.remove('visible'); },
+    };
+
     // Startup: inject every page's markup, then show the boot page. It comes
     // from C++ (game.getBootPage) so a hot-reload View::Reload lands on the page
     // matching the current GameState; 'title' in the browser harness or before

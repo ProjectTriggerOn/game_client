@@ -30,6 +30,22 @@ void Scene_SetBootScene(scene scene);
 
 void Restart_Game();
 
+// Masked scene transition for user-facing switches (PLAY, return-to-title):
+// fade the loading curtain in, swap to `target` while fully black so the init
+// hitch is hidden, hold a minimum time, fade out. No-op while one is running.
+// `ready`, if given, is polled during the hold; the curtain lifts once it is
+// true and the minimum hold has elapsed (a safety cap forces the reveal).
+// nullptr means a time-based hold, which is right while scene init is
+// synchronous; pass a predicate for a scene that loads asynchronously.
+void SceneTransition_To(scene target, bool (*ready)() = nullptr);
+
+// Advance the transition state machine; call once per frame from the main loop.
+void SceneTransition_Update(double elapsed_time);
+
+// True while a masked transition is in progress (curtain up). Gameplay input is
+// neutralized during this window (see input_producer.cpp).
+bool SceneTransition_IsActive();
+
 
 
 #endif

@@ -48,6 +48,7 @@ PlayerFps::PlayerFps()
 	, m_Health(200)
 	, m_IsDead(false)
 	, m_WasDead(true)   // treat first connection as respawn so yaw is initialized
+	, m_RespawnLockTimer(0.0)
 {
 }
 
@@ -145,6 +146,19 @@ void PlayerFps::Update(double elapsed_time)
 
 	if (m_IsDead)
 	{
+		return;
+	}
+
+	// Respawn: keep rendering and play the draw, but lock gameplay input until the
+	// fade ends. InputProducer sends neutral input while locked, so the server holds
+	// us at the spawn point and prediction stays in sync. The camera stays live.
+	if (m_RespawnLockTimer > 0.0)
+	{
+		m_RespawnLockTimer -= elapsed_time;
+		m_ModelFront = PlayerCamFps_GetFront();
+		m_StateMachine->SetPlayerState(PlayerState::IDLE);
+		if (m_Model && m_Animator)
+			m_StateMachine->Update(elapsed_time, m_Animator);
 		return;
 	}
 
@@ -680,9 +694,15 @@ void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 	}
 	else if (!isDead && m_WasDead)
 	{
-		// Just respawned — fade in from black, snap to spawn position
-		Fade_Start(0.5, false, { 0.0f, 0.0f, 0.0f });
+		// Just respawned: short fade-in from black, with input locked for the same
+		// time so control returns when it ends. The lock is client-side presentation
+		// only (neutral input); the server already treats the player as alive. A
+		// respawn-protection window that must hold for everyone belongs on the server.
+		constexpr double RESPAWN_FADE_TIME = 0.25;
+		Fade_Start(RESPAWN_FADE_TIME, false, { 0.0f, 0.0f, 0.0f });
+		m_RespawnLockTimer = RESPAWN_FADE_TIME;
 		m_IsDead = false;
+		m_JumpPending = false;
 		m_Position = serverState.position;
 		m_PrevPhysicsPosition = serverState.position;
 		m_Velocity = serverState.velocity;
@@ -696,8 +716,9 @@ void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 		PlayerCamFps_SetYaw(yaw);
 		PlayerCamFps_SetPitch(0.0f);
 
-		// Weapon state reset on respawn
-		m_StateMachine->SetWeaponState(WeaponState::HIP);
+		// Play the "taking out" draw on respawn (auto-transitions to HIP),
+		// matching match-start instead of snapping straight to hip-idle.
+		m_StateMachine->SetWeaponState(WeaponState::TAKING_OUT);
 
 		ClearInputHistory();
 		m_CurrentClientTick = serverState.tickId;

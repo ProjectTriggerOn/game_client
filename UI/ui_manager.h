@@ -39,6 +39,10 @@ void ShowPage(const char* name);
 // from inside a JS callback (no re-entrant script evaluation).
 void ShowPageDeferred(const char* name);
 
+// Toggle the #curtain loading overlay. MUST be called from the main loop, never
+// from a JS callback (it evaluates script synchronously).
+void SetCurtain(bool visible);
+
 // Hot reload, called by UI::HotReload::Poll on the main thread. These live here
 // so the hot-reload module stays free of Ultralight headers.
 

@@ -278,6 +278,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 			Fade_Update(elapsed_time);
 
+			// Before Scene_Refresh, so a swap requested this frame is applied at
+			// end of frame behind the opaque curtain.
+			SceneTransition_Update(elapsed_time);
+
 			SpriteAnime_Update(elapsed_time);
 
 			Direct3D_Clear();
@@ -286,9 +290,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,_In_ LPSTR lpC
 
 			Scene_Draw();
 
-			UI::Render();   // above 3D/2D, below Fade (Fade is the scene transition; covers everything)
+			UI::Render();   // above 3D/2D
 
-			Fade_Draw();
+			// Death/respawn tint above the UI. Skipped during a scene transition so
+			// it can't paint over the loading curtain.
+			if (!SceneTransition_IsActive())
+				Fade_Draw();
 
 
 

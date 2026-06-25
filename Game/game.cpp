@@ -1,5 +1,6 @@
 #include "game.h"
 
+#include "scene.h"
 #include "collision_world.h"
 #include "cube.h"
 #include "map.h"
@@ -19,6 +20,7 @@
 #include "player_cam_fps.h"
 #include "player_fps.h"
 #include "i_network.h"
+#include "mock_server.h"
 #include "remote_player.h"
 #include "input_producer.h"
 #include "sky_dome.h"
@@ -97,6 +99,14 @@ void Game_Initialize()
 	PlayerCamFps_SetInvertY(true);
 	// Mouse mode is owned by MousePolicy_Apply - no direct calls here
 	Fade_Initialize();
+
+	// Mock mode: re-arm the authoritative session so each game-scene entry starts
+	// a fresh match instead of resuming the previous round's frozen state. ENet
+	// modes own the match server-side (g_pMockServer is null). On the first boot
+	// into the game scene the mock server does not exist yet; main() creates it
+	// right after.
+	extern MockServer* g_pMockServer;
+	if (g_pMockServer) g_pMockServer->ResetSession();
 }
 
 bool Game_WantsUICursor()
@@ -112,15 +122,11 @@ bool Game_IsGameplayActive()
 
 void Game_Update(double elapsed_time)
 {
-	// ========================================================================
-	// ESC: single owner of the pause/settings toggle.
-	//
-	// Only gameplay handles ESC — the UI menus never bind it — so there is no
-	// dual-consumer ping-pong and the frame-start modal snapshot is
-	// unnecessary. State flips only; cursor mode, UI input level and the active
-	// page all derive from GameState (mouse_policy.h / ui_policy.h).
-	// ========================================================================
-	if (KeyLogger_IsTrigger(KK_ESCAPE))
+	// ESC is handled only here (the UI menus never bind it). State flips only;
+	// cursor mode, UI input level and the active page all derive from GameState.
+	// Ignored during a masked scene transition: a PAUSE<->PLAY flip there would
+	// re-enable local prediction behind the loading curtain.
+	if (!SceneTransition_IsActive() && KeyLogger_IsTrigger(KK_ESCAPE))
 	{
 		switch (g_GameState)
 		{
@@ -131,16 +137,13 @@ void Game_Update(double elapsed_time)
 		}
 	}
 
-	// Pause / settings freezes the LOCAL player only. We deliberately do NOT
-	// early-return: the network must keep being drained below or the server's
-	// snapshot stream backs up (unbounded memory growth), and remote players
-	// must keep interpolating — an MP pause is a menu overlay, not a world
-	// freeze for everyone else.
-	//
-	// PlayerFps::Update reads keyboard/mouse directly (jump/fire/reload), so it
-	// and the camera only run while actually playing; InputProducer already
-	// sends zero input when paused, so the server keeps the local player still.
-	const bool gameplayActive = (g_GameState == PLAY);
+	// Pause/settings freeze the local player only. The network must keep
+	// draining or the snapshot stream backs up, and remote players keep
+	// interpolating: an MP pause is a menu overlay, not a world freeze.
+	// PlayerFps::Update reads input directly, so it and the camera run only while
+	// playing and not behind a masked transition's curtain (matching the
+	// InputProducer gate).
+	const bool gameplayActive = (g_GameState == PLAY) && !SceneTransition_IsActive();
 
 	if (gameplayActive)
 	{
@@ -424,11 +427,20 @@ void Game_Finalize()
 	Camera_Finalize();
 	PlayerCamTps_Finalize();
 	PlayerCamFps_Finalize();
+	// Game_Initialize new's a fresh PlayerFps every game-scene entry; delete it
+	// here so the now-reachable game->title->game cycle doesn't leak one per round.
+	// (Only Game_IsPlayerInputLocked derefs it outside the game scene, and that is
+	// null-guarded.)
 	g_PlayerFps->Finalize();
+	delete g_PlayerFps;
+	g_PlayerFps = nullptr;
 	ModelAni_Release(g_pModel0);
 	Map_Finalize();
 	Font_Finalize();
 	Widget_Finalize();
+	// Clear any death/respawn fade so a full-screen tint can't persist onto the
+	// next scene (e.g. quitting to title while dead).
+	Fade_Reset();
 	Fade_Finalize();
 }
 
@@ -460,6 +472,11 @@ CollisionWorld* Game_GetCollisionWorld()
 uint32_t Game_GetClientTick()
 {
 	return g_PlayerFps ? g_PlayerFps->GetClientTick() : 0;
+}
+
+bool Game_IsPlayerInputLocked()
+{
+	return g_PlayerFps ? g_PlayerFps->IsInputLocked() : false;
 }
 
 void Game_GetViewTick(uint32_t& outTick, float& outFrac)

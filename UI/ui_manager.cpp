@@ -305,6 +305,12 @@ void ShowPageDeferred(const char* name) {
     if (name) g_deferredPage = name;
 }
 
+void SetCurtain(bool visible) {
+    if (!g_view) return;
+    // Main loop only, so a direct EvaluateScript can't re-enter script.
+    g_view->EvaluateScript(ultralight::String(visible ? "Curtain.show()" : "Curtain.hide()"));
+}
+
 void ShowPage(const char* name) {
     if (!g_view || !name) return;
     // Minimal escaping to guard against stray quotes.
