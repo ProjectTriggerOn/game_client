@@ -89,11 +89,13 @@ private:
     // player in front of the nearest wall.
     void BotFireShot(const Bot& shooter, int shooterIndex);
 
-    //-------------------------------------------------------------------------
-    // Apply damage (kill + start respawn on lethal) to a bot / to the player.
-    //-------------------------------------------------------------------------
-    void DamageBot(Bot& bot, uint8_t dmg);
-    void DamagePlayer(uint8_t dmg);
+    // Lethal damage kills and starts the respawn. killerId: player = 0,
+    // bot i = i+1.
+    void DamageBot(int victimIndex, uint8_t dmg, uint8_t killerId);
+    void DamagePlayer(uint8_t dmg, uint8_t killerId);
+
+    // K/D, team score and kill-feed ring.
+    void RegisterKill(uint8_t killerId, uint8_t victimId);
 
     void RespawnBot(Bot& bot, int index);
 
@@ -126,6 +128,15 @@ private:
     double   m_FireTimer = 0.0;
     uint16_t m_FireCounter = 0;
     double   m_PlayerRespawnTimer = 0.0;  // counts down while the player IS_DEAD
+
+    // Match and scoring state, broadcast in every snapshot.
+    uint8_t  m_MatchState = MatchState::PLAYING;
+    uint16_t m_RedScore = 0;
+    uint16_t m_BlueScore = 0;
+    uint8_t  m_WinningTeam = MatchTeam::NONE;
+    double   m_MatchTimeRemaining = MatchConfig::MATCH_DURATION;
+    uint32_t m_KillSeq = 0;
+    KillFeedEntry m_RecentKills[KILL_FEED_SIZE] = {};
 
     // Ammo
     uint8_t m_Ammo = WeaponConfig::MAG_SIZE;

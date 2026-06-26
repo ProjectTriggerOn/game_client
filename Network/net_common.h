@@ -57,7 +57,9 @@ struct NetPlayerState {
   uint16_t fireCounter;            // Server-tracked fire count
   uint8_t  ammo;                   // Magazine ammo (0-30)
   uint8_t  ammoReserve;            // Reserve ammo (0-90)
-  uint8_t  pad[2];                 // pad to 4-byte alignment
+  uint16_t kills;                  // Score: kills by this player
+  uint16_t deaths;                 // Score: times this player died
+  uint8_t  pad[2];                 // pad to 4-byte alignment (size 56)
 };
 
 static constexpr uint8_t MAX_PLAYERS = 10; // RED 5 + BLUE 5
@@ -71,6 +73,31 @@ constexpr uint8_t MAX_RESERVE = 90;
 constexpr double RELOAD_DURATION = 1.9197;             // index 8 (reload_ammo_left)
 constexpr double RELOAD_OUT_OF_AMMO_DURATION = 2.7000; // index 9 (reload_out_of_ammo)
 } // namespace WeaponConfig
+
+// Shared with the server.
+namespace MatchConfig {
+constexpr uint16_t SCORE_LIMIT    = 10;      // first team to this many kills wins
+constexpr float    MATCH_DURATION = 60.0f;  // seconds (5:00) time limit
+} // namespace MatchConfig
+
+// Snapshot.matchState. PLAYING == 0 so a zero-initialized snapshot reads as
+// PLAYING. Flow: WAITING -> COUNTDOWN -> PLAYING -> ENDED, and back to WAITING
+// whenever the room drops below MatchConfig::MIN_PLAYERS.
+namespace MatchState {
+constexpr uint8_t PLAYING = 0;
+constexpr uint8_t ENDED   = 1;
+} // namespace MatchState
+
+// Snapshot.winningTeam values beyond PlayerTeam::RED/BLUE.
+namespace MatchTeam {
+constexpr uint8_t DRAW = 2;
+constexpr uint8_t NONE = 0xFF; // undecided (while PLAYING)
+} // namespace MatchTeam
+
+// Kill-event ring length in every snapshot. Snapshots are unreliable, so the
+// client replays (lastShownSeq, latestKillSeq] out of the ring and dedups;
+// older entries are lost (they have scrolled off the HUD feed anyway).
+static constexpr uint8_t KILL_FEED_SIZE = 8;
 
 namespace PlayerTeam {
 constexpr uint8_t RED  = 0;
@@ -95,6 +122,14 @@ namespace LagCompConfig {
 constexpr uint32_t MAX_REWIND_TICKS = 16;
 } // namespace LagCompConfig
 
+struct KillFeedEntry {
+  uint8_t killerId;    // playerId of the killer
+  uint8_t victimId;    // playerId of the victim
+  uint8_t killerTeam;  // PlayerTeam::RED or BLUE
+  uint8_t victimTeam;  // PlayerTeam::RED or BLUE
+};
+static_assert(sizeof(KillFeedEntry) == 4, "KillFeedEntry must stay 4 bytes");
+
 struct RemotePlayerEntry {
   uint8_t playerId;
   uint8_t teamId;              // PlayerTeam::RED or BLUE
@@ -109,7 +144,14 @@ struct Snapshot {
   uint8_t localPlayerId;                            // Your player ID
   uint8_t remotePlayerCount;                        // Number of valid entries in remotePlayers[]
   uint8_t localPlayerTeam;                          // Your team (PlayerTeam::RED or BLUE)
-  uint8_t padding_snap[1];                          // Alignment
+  uint8_t matchState;                               // MatchState
+  uint16_t redScore;                                // RED team total kills
+  uint16_t blueScore;                               // BLUE team total kills
+  float matchTimeRemaining;                         // Seconds left in match (clamps at 0)
+  uint32_t latestKillSeq;                           // Total kills so far (kill-feed seq)
+  uint8_t winningTeam;                              // PlayerTeam/MatchTeam (NONE while playing)
+  uint8_t padding_snap[3];                          // Alignment
+  KillFeedEntry recentKills[KILL_FEED_SIZE];        // Kill-event ring (newest = seq-1)
   RemotePlayerEntry remotePlayers[MAX_PLAYERS - 1]; // Other players' states
 };
 
@@ -133,11 +175,11 @@ struct NetworkDebugInfo {
 // Wire size guards. If one fires, the layout changed and the server must change too.
 static_assert(sizeof(InputCmd) == 32,
               "InputCmd size changed - update network serialization");
-static_assert(sizeof(NetPlayerState) == 52,
+static_assert(sizeof(NetPlayerState) == 56,
               "NetPlayerState size changed - update network serialization");
-static_assert(sizeof(RemotePlayerEntry) == 56,
+static_assert(sizeof(RemotePlayerEntry) == 60,
               "RemotePlayerEntry size changed - update network serialization");
-// Snapshot scales with MAX_PLAYERS; this guards that the 72-byte header layout
+// Snapshot scales with MAX_PLAYERS; this guards that the 124-byte header layout
 // and the RemotePlayerEntry array stay wire-compatible (no padding drift).
-static_assert(sizeof(Snapshot) == 72 + 56 * (MAX_PLAYERS - 1),
+static_assert(sizeof(Snapshot) == 124 + 60 * (MAX_PLAYERS - 1),
               "Snapshot layout changed - update network serialization");

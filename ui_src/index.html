@@ -8,12 +8,14 @@
     <link rel="stylesheet" href="pages/settings.css">
     <link rel="stylesheet" href="pages/game/hud.css">
     <link rel="stylesheet" href="pages/game/pause.css">
+    <link rel="stylesheet" href="pages/game/result.css">
 </head>
 <body>
     <div id="page-title"    class="page hidden"></div>
     <div id="page-settings" class="page hidden overlay"></div>
     <div id="page-hud"      class="page hidden"></div>
     <div id="page-pause"    class="page hidden overlay"></div>
+    <div id="page-result"   class="page hidden overlay"></div>
 
     <!-- Loading curtain, toggled by C++ via UI::SetCurtain (window.Curtain in
          router.js) to mask the Scene_Initialize hitch. Not a .page, so it stays
@@ -28,6 +30,7 @@
     <script src="pages/settings.js"></script>
     <script src="pages/game/hud.js"></script>
     <script src="pages/game/pause.js"></script>
+    <script src="pages/game/result.js"></script>
 
     <script src="router.js"></script>
 </body>

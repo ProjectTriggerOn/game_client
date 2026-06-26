@@ -31,6 +31,13 @@ bool IsModalActive();   // == Modal. Read by MousePolicy_Apply to free the curso
 void PushHealth(int current, int maxHp);
 void PushAmmo(int current, int reserve);
 
+void PushScores(int red, int blue);
+void PushMatchTimer(float secondsRemaining);
+void PushKillFeed(int killerId, int victimId, int killerTeam, int victimTeam);
+void PushScoreboard(const char* json);
+void PushScoreboardVisible(bool visible);
+void PushMatchResult(const char* json);
+
 // Page switch helper: calls Router.show('<name>'). UIPolicy_Apply drives this
 // for state-derived pages; the ui_test sandbox uses it directly for preview.
 void ShowPage(const char* name);
