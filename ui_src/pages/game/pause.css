@@ -1,55 +1,37 @@
-/* pause.css — modal overlay over the HUD */
+/* In-game pause menu, overlaid on the hud. */
 
-#page-pause .pause-root {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 28px;
+#page-pause .pause-root{width:100%;height:100%;position:relative;}
+
+#page-pause .pause-title{
+  position:absolute;left:8%;top:20%;font-family:var(--ui-font);font-weight:700;
+  font-size:40px;letter-spacing:8px;text-transform:uppercase;color:var(--ui-text);
+}
+#page-pause .pause-title::after{
+  content:"";display:block;margin-top:12px;height:1px;width:320px;background:var(--ui-divider);
 }
 
-#page-pause .pause-title {
-    font-size: 64px;
-    font-weight: 900;
-    letter-spacing: 10px;
-    color: #ff6b35;
-    text-shadow: 0 0 24px rgba(255, 107, 53, 0.5);
+#page-pause .pause-menu{
+  position:absolute;left:8%;top:34%;
+  display:flex;flex-direction:column;align-items:stretch;gap:2px;width:300px;
 }
-
-#page-pause .pause-menu {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    width: 280px;
+#page-pause .pause-menu button{
+  position:relative;text-align:left;font-family:var(--ui-font);
+  font-size:20px;font-weight:400;letter-spacing:1px;padding:11px 16px;
+  border:0;background:transparent;color:var(--ui-text);cursor:pointer;
+  transition:background .12s,color .12s;
 }
-
-#page-pause .pause-menu button {
-    font-size: 22px;
-    letter-spacing: 2px;
-    padding: 14px 0;
-    border: 2px solid rgba(255, 255, 255, 0.25);
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.05);
-    color: white;
-    cursor: pointer;
-    transition: background 0.15s, border-color 0.15s, color 0.15s;
+#page-pause .pause-menu button::before{
+  content:"";position:absolute;left:0;top:0;bottom:0;width:3px;
+  background:var(--ui-cyan);opacity:0;transition:opacity .12s;
 }
+#page-pause .pause-menu button:hover,
+#page-pause .pause-menu button:focus{background:var(--ui-cyan-dim);outline:none;color:#fff;}
+#page-pause .pause-menu button:hover::before,
+#page-pause .pause-menu button:focus::before{opacity:1;}
+#page-pause .pause-menu button:active{background:rgba(121,220,246,0.28);}
 
-#page-pause .pause-menu button:hover {
-    background: #ff6b35;
-    border-color: #ff6b35;
-    color: #0f1419;
-}
-
-#page-pause .pause-menu button:focus {
-    outline: 2px dashed #ffaa80;
-    outline-offset: 4px;
-}
-
-#page-pause .pause-hint {
-    font-size: 14px;
-    opacity: 0.45;
-    letter-spacing: 2px;
+#page-pause .pause-hint{
+  position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;align-items:center;
+  padding:0 8%;border-top:1px solid var(--ui-divider);
+  font-family:var(--ui-font);font-size:13px;letter-spacing:2px;color:var(--ui-text-dim);
 }
