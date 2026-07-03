@@ -293,6 +293,35 @@ void RemotePlayer::Update(double elapsed_time, double currentTime)
 
 void RemotePlayer::InterpolateBetween(const RemoteSnapshot& a, const RemoteSnapshot& b, double renderTime)
 {
+    // Respawn/teleport guard. A respawn moves the player and clears IS_DEAD in
+    // the same snapshot; lerping across it would slide the model across the map
+    // as it reappears. Snap to 'b' when IS_DEAD differs (the reliable trigger,
+    // and the only one for mock bots that respawn ~1.5 m away) or when the
+    // displacement exceeds what is plausible for the pair's time gap.
+    const bool aDead = (a.state.stateFlags & NetStateFlags::IS_DEAD) != 0;
+    const bool bDead = (b.state.stateFlags & NetStateFlags::IS_DEAD) != 0;
+
+    const float dx = b.state.position.x - a.state.position.x;
+    const float dy = b.state.position.y - a.state.position.y;
+    const float dz = b.state.position.z - a.state.position.z;
+    const float jumpSq = dx * dx + dy * dy + dz * dz;
+
+    // Well above run speed (8 m/s) plus jump/fall headroom, and scaled by the
+    // gap so a fast player across a few dropped snapshots still lerps.
+    const double gap = b.receiveTime - a.receiveTime;
+    const float maxStep = 14.0f * static_cast<float>(gap > 0.0 ? gap : 0.0) + 0.5f;
+
+    if (aDead != bDead || jumpSq > maxStep * maxStep)
+    {
+        m_RenderPosition = b.state.position;
+        m_Velocity       = b.state.velocity;
+        m_Yaw            = b.state.yaw;
+        m_Pitch          = b.state.pitch;
+        m_StateFlags     = b.state.stateFlags;
+        m_LerpFactor     = 1.0f;
+        return;
+    }
+
     double duration = b.receiveTime - a.receiveTime;
     if (duration <= 0.0) duration = 0.001;
     

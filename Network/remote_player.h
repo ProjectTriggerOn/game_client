@@ -1,16 +1,7 @@
 #pragma once
-//=============================================================================
-// remote_player.h
-//
-// Represents another player in the game world, controlled by server data.
-// 
-// Sync Strategy: INTERPOLATION + EXTRAPOLATION (with snapshot buffer)
-//   - Maintains buffer of recent server snapshots
-//   - Render time is delayed by ~100ms for interpolation
-//   - Interpolates between snapshots for smooth movement
-//   - Extrapolates if no recent data (packet loss)
-//   - Snaps if too far behind
-//=============================================================================
+// Another player, driven by server data. Buffers received states and renders
+// INTERPOLATION_DELAY behind the newest: interpolates between buffered states,
+// extrapolates briefly past the newest, then snaps.
 
 #include <DirectXMath.h>
 #include <vector>
@@ -29,7 +20,7 @@ class RemotePlayer
 {
 public:
     // Also used by Game_GetViewTick() for the view tick reported for lag comp.
-    static constexpr double INTERPOLATION_DELAY = 0.1;    // render 100ms behind newest data
+    static constexpr double INTERPOLATION_DELAY = 0.0625; // render 62.5ms (2 snapshot ticks @ 32Hz) behind newest data
     static constexpr double MAX_EXTRAPOLATION_TIME = 0.15; // beyond this, render SNAPs to newest
 
     RemotePlayer();
@@ -68,7 +59,14 @@ public:
     std::string GetWeaponStateString() const;
     std::string GetMoveDirectionString() const;
     
-    void SetActive(bool active) { m_IsActive = active; }
+    void SetActive(bool active)
+    {
+        // On reactivation (e.g. a reconnect), drop states buffered before the
+        // gap, or the next Update would interpolate across it and rubber-band
+        // the model from its old position.
+        if (active && !m_IsActive) m_SnapshotBuffer.clear();
+        m_IsActive = active;
+    }
     void SetTeam(uint8_t teamId);
     uint8_t GetTeam() const { return m_TeamId; }
 
@@ -81,9 +79,8 @@ private:
     std::vector<RemoteSnapshot> m_SnapshotBuffer;
     static const size_t MAX_BUFFER_SIZE = 32;
     
-    // Interpolation parameters
-    double m_InterpolationDelay;    // How far behind real-time we render (100ms)
-    double m_MaxExtrapolationTime;  // Max time to extrapolate (150ms)
+    double m_InterpolationDelay;
+    double m_MaxExtrapolationTime;
     
     // Render state
     DirectX::XMFLOAT3 m_RenderPosition;
