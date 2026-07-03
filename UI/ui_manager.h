@@ -13,9 +13,16 @@ enum class InteractiveLevel {
     Modal,        // consumes input AND requires gameplay input freeze (PAUSE/SETTINGS)
 };
 
-void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int backBufW, int backBufH);
+// dpiScale is dpi/96. The UI device scale is clamp(dpiScale, 1.0, width/1280),
+// recomputed on Resize, so the CSS viewport never drops below ~1280 (the pages
+// are authored for ~1920).
+void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int backBufW, int backBufH,
+                float dpiScale = 1.0f);
 void Finalize();
 void Render();
+
+// Main thread only, outside any JS callback.
+void Resize(int w, int h);
 
 // Once per frame, after KeyLogger/MSLogger update: drains UI_InputQueue into the
 // View according to the current InteractiveLevel.
@@ -37,6 +44,10 @@ void PushKillFeed(int killerId, int victimId, int killerTeam, int victimTeam);
 void PushScoreboard(const char* json);
 void PushScoreboardVisible(bool visible);
 void PushMatchResult(const char* json);
+
+// Display-settings revert countdown: secondsLeft > 0 shows/updates the "keep
+// these settings?" dialog; 0 hides it.
+void PushDisplayRevertTick(int secondsLeft);
 
 // Page switch helper: calls Router.show('<name>'). UIPolicy_Apply drives this
 // for state-derived pages; the ui_test sandbox uses it directly for preview.

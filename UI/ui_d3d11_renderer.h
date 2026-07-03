@@ -11,6 +11,9 @@ public:
     bool Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h);
     void Finalize();
 
+    // Recreates only the texture + SRV; the other states are size-independent.
+    bool Resize(int w, int h);
+
     // Rows beyond the texture size are clipped.
     void UpdateFromBitmap(const void* bgra, int w, int h, int row_bytes);
 

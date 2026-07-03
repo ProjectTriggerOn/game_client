@@ -34,6 +34,18 @@ UI::D3D11BitmapRenderer                  g_d3d_renderer;
 std::unique_ptr<UI::UIFileSystem>        g_filesystem;  // must outlive the View; Ultralight keeps a raw pointer
 int g_width = 0, g_height = 0;
 
+float g_dpiScale = 1.0f;
+// Mouse coordinates must be divided by this: Ultralight's MouseEvent x/y are
+// page units, WndProc gives client pixels.
+float g_deviceScale = 1.0f;
+float DeviceScaleFor(int w) {
+    float s = g_dpiScale;
+    const float capByWidth = (w > 0) ? (float)w / 1280.0f : s;  // keep CSS width >= 1280
+    if (s > capByWidth) s = capByWidth;
+    if (s < 1.0f) s = 1.0f;
+    return s;
+}
+
 // Interactive at boot: the title page takes input.
 UI::InteractiveLevel g_interactiveLevel = UI::InteractiveLevel::Interactive;
 
@@ -79,6 +91,7 @@ struct PendingHud {
     bool sbVisDirty  = false; bool sbVisible = false;
     bool sbDataDirty = false; std::string sbJson;
     bool resultDirty = false; std::string resultJson;
+    bool revertDirty = false; int  revertSec  = 0;
 };
 PendingHud g_pendingHud;
 // Queued, not dirty-flagged: every kill pushed in a frame is replayed.
@@ -106,9 +119,10 @@ std::string GetUiRoot() {
 
 namespace UI {
 
-void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h) {
+void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h, float dpiScale) {
     g_width  = w;
     g_height = h;
+    g_dpiScale = (dpiScale > 0.0f) ? dpiScale : 1.0f;
 
     // resource_path_prefix must be exe-relative, or a wrong CWD crashes.
     const std::string resPath = GetExeDirA() + "resources\\";
@@ -138,7 +152,8 @@ void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h) {
     ultralight::ViewConfig vc;
     vc.is_accelerated = false;        // CPU / BitmapSurface path
     vc.is_transparent = true;         // unpainted HTML regions reveal the 3D scene underneath
-    vc.initial_device_scale = 1.0;
+    g_deviceScale = DeviceScaleFor(w);
+    vc.initial_device_scale = (double)g_deviceScale;  // DPI zoom, clamped by width
     g_view = g_renderer->CreateView((uint32_t)w, (uint32_t)h, vc, nullptr);
     if (!g_view) {
         OutputDebugStringA("[UI] CreateView failed\n");
@@ -158,6 +173,19 @@ void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h) {
 #if defined(_DEBUG) || defined(DEBUG)
     HotReload::Start(GetUiRoot().c_str());
 #endif
+}
+
+void Resize(int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    if (w == g_width && h == g_height) return;
+    if (g_view) {
+        g_view->Resize((uint32_t)w, (uint32_t)h);
+        g_deviceScale = DeviceScaleFor(w);
+        g_view->set_device_scale((double)g_deviceScale);
+    }
+    g_d3d_renderer.Resize(w, h);
+    g_width  = w;
+    g_height = h;
 }
 
 void Render() {
@@ -201,6 +229,10 @@ void Render() {
     if (g_pendingHud.resultDirty) {
         UI::Bridge::PushMatchResult(g_pendingHud.resultJson.c_str());
         g_pendingHud.resultDirty = false;
+    }
+    if (g_pendingHud.revertDirty) {
+        UI::Bridge::PushDisplayRevertTick(g_pendingHud.revertSec);
+        g_pendingHud.revertDirty = false;
     }
     for (const auto& k : g_pendingKills) {
         UI::Bridge::PushKillFeed(k[0], k[1], k[2], k[3]);
@@ -274,6 +306,9 @@ void PushScoreboardVisible(bool visible) {
 void PushMatchResult(const char* json) {
     if (json) { g_pendingHud.resultJson = json; g_pendingHud.resultDirty = true; }
 }
+void PushDisplayRevertTick(int secondsLeft) {
+    g_pendingHud.revertSec = secondsLeft; g_pendingHud.revertDirty = true;
+}
 
 void ProcessInput() {
     UIInputEvent ev;
@@ -325,8 +360,9 @@ void ProcessInput() {
             me.type = (ev.type == UIInputType::MouseMove) ? ultralight::MouseEvent::kType_MouseMoved
                     : (ev.type == UIInputType::MouseDown) ? ultralight::MouseEvent::kType_MouseDown
                                                           : ultralight::MouseEvent::kType_MouseUp;
-            me.x      = ev.mouse_x;
-            me.y      = ev.mouse_y;
+            const float inv = (g_deviceScale > 0.0f) ? (1.0f / g_deviceScale) : 1.0f;
+            me.x      = (int)(ev.mouse_x * inv);
+            me.y      = (int)(ev.mouse_y * inv);
             me.button = (ultralight::MouseEvent::Button)ev.mouse_button;
             g_view->FireMouseEvent(me);
             break;

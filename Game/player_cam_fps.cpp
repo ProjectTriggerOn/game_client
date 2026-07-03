@@ -35,6 +35,9 @@ namespace
 	hal::DebugText* g_DebugText = nullptr;
 
 	float g_Sensitivity = 0.002f;
+
+	// Vertical FOV in radians; fixed while the display.fov subscription is disabled.
+	float g_Fov = XM_PIDIV4;   // 45° default
 }
 
 void PlayerCamFps_Initialize()
@@ -53,6 +56,10 @@ void PlayerCamFps_Initialize()
 		              [](const ConfigValue& v) { g_Sensitivity = (float)v.AsFloat(); });
 		cfg.Subscribe("input.invert_y",
 		              [](const ConfigValue& v) { g_invertY = v.AsBool(); });
+		// FOV is DISABLED: changing it distorts the viewmodel, which has no FOV
+		// compensation yet. Re-enable together with the FOV row in settings.html.
+		// cfg.Subscribe("display.fov",
+		//               [](const ConfigValue& v) { g_Fov = XMConvertToRadians((float)v.AsFloat()); });
 	}
 
 	g_DebugText = new hal::DebugText(Direct3D_GetDevice(), Direct3D_GetDeviceContext(),
@@ -108,7 +115,7 @@ void PlayerCamFps_Update([[maybe_unused]] double elapsed_time, const DirectX::XM
 	XMStoreFloat4x4(&g_ViewMatrix, view);
 
 	float aspectRatio = static_cast<float>(Direct3D_GetBackBufferWidth()) / static_cast<float>(Direct3D_GetBackBufferHeight());
-	float fov = XM_PIDIV4; // 45 degrees
+	float fov = g_Fov; // vertical FOV (radians)
 	float nearZ = 0.1f;
 	float farZ = 1000.0f;
 	XMMATRIX projection = XMMatrixPerspectiveFovLH(fov, aspectRatio, nearZ, farZ);
