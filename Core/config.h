@@ -111,10 +111,12 @@ public:
     {
         const toml::node* node = WalkToNode(dottedKey);
         if (!node) return {};
-        if (auto v = node->value<bool>())        return ConfigValue(*v);
-        if (auto v = node->value<int64_t>())     return ConfigValue(*v);
-        if (auto v = node->value<double>())      return ConfigValue(*v);
-        if (auto v = node->value<std::string>()) return ConfigValue(*v);
+        // Check the exact type first: value<bool>() coerces integers
+        // (1920 -> true).
+        if (node->is_boolean())        { if (auto v = node->value<bool>())        return ConfigValue(*v); }
+        if (node->is_integer())        { if (auto v = node->value<int64_t>())     return ConfigValue(*v); }
+        if (node->is_floating_point()) { if (auto v = node->value<double>())      return ConfigValue(*v); }
+        if (node->is_string())         { if (auto v = node->value<std::string>()) return ConfigValue(*v); }
         return {};
     }
 

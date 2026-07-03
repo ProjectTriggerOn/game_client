@@ -19,6 +19,22 @@ void Direct3D_Present(); // �o�b�N�o�b�t�@�̕\��
 unsigned int Direct3D_GetBackBufferWidth();
 unsigned int Direct3D_GetBackBufferHeight();
 
+// Returns false on a zero size or a failed ResizeBuffers. Cameras read the
+// back-buffer size every frame, so aspect ratio follows on its own.
+bool Direct3D_Resize(unsigned int width, unsigned int height);
+
+// 1 = VSync on, 0 = off (tears when supported and windowed).
+void Direct3D_SetVSyncInterval(unsigned int interval);
+
+// DisplayManager goes through these instead of the swap chain. A null `output`
+// means the window's output.
+bool Direct3D_SetFullscreenState(bool fullscreen, IDXGIOutput* output);
+bool Direct3D_ResizeTarget(const DXGI_MODE_DESC* mode);
+bool Direct3D_IsFullscreen();
+// Snaps a mode to the closest one the output supports. False before the swap
+// chain exists.
+bool Direct3D_FindClosestMode(IDXGIOutput* output, const DXGI_MODE_DESC* want, DXGI_MODE_DESC* got);
+
 ID3D11Device* Direct3D_GetDevice();
 ID3D11DeviceContext* Direct3D_GetDeviceContext();
 
