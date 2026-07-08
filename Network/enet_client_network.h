@@ -40,6 +40,9 @@ public:
     // ENet-specific
     void PollEvents();
 
+    // Expected local map checksum for the MAP_INFO handshake (0 = skip check)
+    void SetExpectedMapChecksum(uint32_t c) { m_ExpectedMapChecksum = c; }
+
 private:
     ENetHost* m_pClient;
     ENetPeer* m_pServerPeer;
@@ -54,4 +57,7 @@ private:
 
     uint32_t m_TotalInputsSent;
     uint32_t m_TotalSnapshotsReceived;
+
+    // Checksum of the locally loaded map (0 = don't verify).
+    uint32_t m_ExpectedMapChecksum = 0;
 };
