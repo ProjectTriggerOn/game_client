@@ -119,8 +119,10 @@ void SceneEditor_Finalize()
 
 void SceneEditor_Update([[maybe_unused]] double elapsed_time)
 {
-    // Frame-to-frame mouse delta (cursor stays absolute+visible).
-    int mx = MSLogger_GetX(), my = MSLogger_GetY();
+    // The editor runs in absolute/UI mouse mode (MousePolicy_Apply), so cursor,
+    // wheel and buttons live in MSLogger's UI slot and the MODE_GAME values are
+    // frozen: use the *UI accessors throughout.
+    int mx = MSLogger_GetXUI(), my = MSLogger_GetYUI();
     if (!g_MouseInit) { g_LastMouseX = mx; g_LastMouseY = my; g_LastWheel = MSLogger_GetScrollWheelValue(); g_MouseInit = true; }
     float dx = static_cast<float>(mx - g_LastMouseX);
     float dy = static_cast<float>(my - g_LastMouseY);
@@ -141,7 +143,7 @@ void SceneEditor_Update([[maybe_unused]] double elapsed_time)
 
     // Select: plain LMB (no Alt) ray-picks the nearest selectable; an empty
     // click clears the selection.
-    if (!alt && MSLogger_IsTrigger(MBT_LEFT)) {
+    if (!alt && MSLogger_IsTriggerUI(MBT_LEFT)) {
         Ray r = EditorPick_ScreenRay(mx, my, EditorCamera_GetView(), EditorCamera_GetProj());
         g_Sel = PickNearest(r);   // {None,-1} on empty click => deselect
     }
