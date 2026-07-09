@@ -56,6 +56,11 @@ namespace {
 
 void SceneEditor_Initialize()
 {
+    // Creates the view/projection constant buffers (b1/b2) that SceneEditor_Draw
+    // binds. Game_Initialize does this for the game scene; the editor boot path
+    // never runs it.
+    Camera_Initialize();
+
     EditorCamera_Init({ 0.0f, 1.0f, 0.0f },  // pivot at map center
                       22.0f,                  // distance
                       0.0f,                   // yaw
@@ -69,6 +74,8 @@ void SceneEditor_Initialize()
 
 void SceneEditor_Finalize()
 {
+    // Pairs with Camera_Initialize so the constant buffers and debug text don't leak.
+    Camera_Finalize();
 }
 
 void SceneEditor_Update([[maybe_unused]] double elapsed_time)
