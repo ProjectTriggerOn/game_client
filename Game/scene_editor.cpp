@@ -114,6 +114,14 @@ namespace {
         if (g_Sel.kind == SelKind::Model)    return g_Map.models[g_Sel.index].pos;
         return g_Map.colliders[g_Sel.index].min;   // Collider tracked by min
     }
+    // A mid-drag Delete/Undo/Redo can erase the dragged element and clear
+    // g_Sel.has while g_Dragging is still true, so check before indexing g_Map.
+    bool SelectionIndexValid() {
+        if (!g_Sel.has || g_Sel.index < 0) return false;
+        if (g_Sel.kind == SelKind::Box)   return g_Sel.index < (int)g_Map.boxes.size();
+        if (g_Sel.kind == SelKind::Model) return g_Sel.index < (int)g_Map.models.size();
+        return g_Sel.index < (int)g_Map.colliders.size();
+    }
 }
 
 void SceneEditor_Initialize()
@@ -169,11 +177,15 @@ void SceneEditor_Update([[maybe_unused]] double elapsed_time)
         if (MSLogger_IsPressed(MBT_RIGHT))  EditorCamera_Dolly(dx * 0.05f);
     }
 
-    // Tools: Q select / W move / E rotate / R scale.
-    if (KeyLogger_IsTrigger(KK_Q)) g_Tool = Tool::Select;
-    if (KeyLogger_IsTrigger(KK_W)) g_Tool = Tool::Move;
-    if (KeyLogger_IsTrigger(KK_E)) g_Tool = Tool::Rotate;
-    if (KeyLogger_IsTrigger(KK_R)) g_Tool = Tool::Scale;
+    // Q select / W move / E rotate / R scale. Ignored mid-drag: g_Map is already
+    // live-modified and the release records a command for the current g_Tool, so
+    // switching would leave that change impossible to undo.
+    if (!g_Dragging) {
+        if (KeyLogger_IsTrigger(KK_Q)) g_Tool = Tool::Select;
+        if (KeyLogger_IsTrigger(KK_W)) g_Tool = Tool::Move;
+        if (KeyLogger_IsTrigger(KK_E)) g_Tool = Tool::Rotate;
+        if (KeyLogger_IsTrigger(KK_R)) g_Tool = Tool::Scale;
+    }
 
     // Arbitration rule 2: no Alt => gizmo/pick. Begin a drag on a handle,
     // continue it (live-apply so the user sees the move), release => push ONE
@@ -185,7 +197,12 @@ void SceneEditor_Update([[maybe_unused]] double elapsed_time)
         const bool ctrlSnap = !KeyLogger_IsPressed(KK_LEFTCONTROL);   // Ctrl held = free (no snap)
 
         if (g_Dragging) {
-            if (MSLogger_IsPressedUI(MBT_LEFT)) {
+            if (!SelectionIndexValid()) {
+                // Selection invalidated mid-drag (Delete/Undo/Redo): abandon the
+                // drag without a command. The change so far belongs to the command
+                // that invalidated it.
+                g_Dragging = false; g_HotAxis = GizmoAxis::None;
+            } else if (MSLogger_IsPressedUI(MBT_LEFT)) {
                 if (g_Tool == Tool::Move) {
                     XMFLOAT3 off = EditorGizmo_DragTranslate(ray);
                     XMFLOAT3 np = { g_DragBeforeA.x + off.x, g_DragBeforeA.y + off.y, g_DragBeforeA.z + off.z };
