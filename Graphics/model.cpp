@@ -42,7 +42,9 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender)
 {
 	MODEL* model = new MODEL;
 
-	model->AiScene = aiImportFile(FileName, aiProcessPreset_TargetRealtime_MaxQuality | aiProcess_ConvertToLeftHanded);
+	// aiProcess_GenBoundingBoxes is 0x80000000, so the OR'd flags are a negative
+	// int; the cast avoids C4245.
+	model->AiScene = aiImportFile(FileName, static_cast<unsigned int>(aiProcessPreset_TargetRealtime_MaxQuality | aiProcess_ConvertToLeftHanded | aiProcess_GenBoundingBoxes));
 	assert(model->AiScene);
 
 	model->VertexBuffer = new ID3D11Buffer * [model->AiScene->mNumMeshes];
