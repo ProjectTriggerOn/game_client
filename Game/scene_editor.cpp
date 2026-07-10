@@ -175,22 +175,22 @@ void SceneEditor_Update([[maybe_unused]] double elapsed_time)
     // wheel and buttons live in MSLogger's UI slot and the MODE_GAME values are
     // frozen: use the *UI accessors throughout.
     int mx = MSLogger_GetXUI(), my = MSLogger_GetYUI();
-    if (!g_MouseInit) { g_LastMouseX = mx; g_LastMouseY = my; g_LastWheel = MSLogger_GetScrollWheelValue(); g_MouseInit = true; }
+    if (!g_MouseInit) { g_LastMouseX = mx; g_LastMouseY = my; g_LastWheel = MSLogger_GetScrollWheelValueUI(); g_MouseInit = true; }
     float dx = static_cast<float>(mx - g_LastMouseX);
     float dy = static_cast<float>(my - g_LastMouseY);
     g_LastMouseX = mx; g_LastMouseY = my;
 
-    int wheel = MSLogger_GetScrollWheelValue();
+    int wheel = MSLogger_GetScrollWheelValueUI();
     float wheelSteps = static_cast<float>(wheel - g_LastWheel) / 120.0f;   // WHEEL_DELTA = 120
     g_LastWheel = wheel;
 
     const bool alt = KeyLogger_IsPressed(KK_LEFTALT);
 
-    // Arbitration: Alt+button => camera.
+    // Alt+button drives the camera.
     if (alt) {
-        if (MSLogger_IsPressed(MBT_LEFT))   EditorCamera_Tumble(dx, dy);
-        if (MSLogger_IsPressed(MBT_MIDDLE)) EditorCamera_Track(dx, dy);
-        if (MSLogger_IsPressed(MBT_RIGHT))  EditorCamera_Dolly(dx * 0.05f);
+        if (MSLogger_IsPressedUI(MBT_LEFT))   EditorCamera_Tumble(dx, dy);
+        if (MSLogger_IsPressedUI(MBT_MIDDLE)) EditorCamera_Track(dx, dy);
+        if (MSLogger_IsPressedUI(MBT_RIGHT))  EditorCamera_Dolly(dx * 0.05f);
     }
 
     // Q select / W move / E rotate / R scale. Ignored mid-drag: g_Map is already

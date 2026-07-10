@@ -82,6 +82,13 @@ int MSLogger_GetScrollWheelValue()
 	return g_Mode[MODE_GAME].current.scrollWheelValue;
 }
 
+int MSLogger_GetScrollWheelValueUI()
+{
+	// In absolute mode the wheel lands in the UI slot and the game slot's value
+	// is frozen, so callers in that mode (e.g. the editor) must use this.
+	return g_Mode[MODE_UI].current.scrollWheelValue;
+}
+
 Mouse_PositionMode MSLogger_GetPositionMode()
 {
 	return g_Mode[MODE_GAME].current.positionMode;
