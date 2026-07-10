@@ -84,7 +84,14 @@ public:
     // the keys the user changed and is merged over it.
     void Load(const std::string& filePath, const std::string& userFilePath = "user_settings.toml")
     {
-        m_Table = toml::parse_file(filePath);
+        // parse_file throws on a missing or malformed file. Run on an empty
+        // table instead so every accessor returns its default and the game
+        // still boots.
+        try {
+            m_Table = toml::parse_file(filePath);
+        } catch (...) {
+            m_Table = toml::table{};
+        }
         m_FilePath = filePath;
         m_UserFilePath = userFilePath;
 
