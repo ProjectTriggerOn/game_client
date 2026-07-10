@@ -1,4 +1,5 @@
 // In-engine level editor scene: load, render, edit and save an EditorMap.
+#ifdef EDITOR_ENABLED
 // Includes editor_map.h -> map_io.h (std::fopen); silence C4996 under /sdl.
 #define _CRT_SECURE_NO_WARNINGS
 
@@ -467,3 +468,5 @@ void SceneEditor_Draw()
     Direct3D_SetDepthEnable(true);
     Sprite_Begin();
 }
+
+#endif // EDITOR_ENABLED
