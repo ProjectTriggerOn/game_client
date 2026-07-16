@@ -4,6 +4,7 @@
 #include "ui_input_queue.h"
 #include "ui_bridge.h"
 #include "ui_hot_reload.h"
+#include "debug_log.h"   // DebugLog_LogsRoot: ultralight.log sits with the game logs
 
 #include <Ultralight/Ultralight.h>
 #include <Ultralight/platform/Platform.h>
@@ -25,6 +26,8 @@
 #include <memory>
 #include <vector>
 #include <array>
+#include <filesystem>
+#include <system_error>
 
 namespace {
 
@@ -115,6 +118,16 @@ std::string GetUiRoot() {
 #endif
 }
 
+// Ultralight engine data (cacert.pem, icudt67l.dat). Keep the trailing
+// separator: Ultralight appends filenames to this prefix directly.
+std::string GetUltralightResourcesRoot() {
+#if defined(_DEBUG) || defined(DEBUG)
+    return GetExeDirA() + "..\\..\\ThirdParty\\ultralight\\resources\\";
+#else
+    return GetExeDirA() + "resource\\ultralight\\resources\\";
+#endif
+}
+
 }  // namespace
 
 namespace UI {
@@ -125,7 +138,7 @@ void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h, float
     g_dpiScale = (dpiScale > 0.0f) ? dpiScale : 1.0f;
 
     // resource_path_prefix must be exe-relative, or a wrong CWD crashes.
-    const std::string resPath = GetExeDirA() + "resources\\";
+    const std::string resPath = GetUltralightResourcesRoot();
     ultralight::Config config;
     config.resource_path_prefix = resPath.c_str();
     ultralight::Platform::instance().set_config(config);
@@ -138,9 +151,14 @@ void Initialize(ID3D11Device* dev, ID3D11DeviceContext* ctx, int w, int h, float
         ultralight::GetPlatformFontLoader()
     );
 
-    // 4. Logger
+    // Create the log dir first: GetDefaultLogger silently no-ops if the parent
+    // is missing (DebugLog doesn't create it when [log].enabled=false).
+    const std::filesystem::path ulLog =
+        std::filesystem::path(DebugLog_LogsRoot()) / "ultralight.log";
+    std::error_code logEc;
+    std::filesystem::create_directories(ulLog.parent_path(), logEc);
     ultralight::Platform::instance().set_logger(
-        ultralight::GetDefaultLogger("ultralight.log")
+        ultralight::GetDefaultLogger(ulLog.string().c_str())
     );
 
     g_renderer = ultralight::Renderer::Create();

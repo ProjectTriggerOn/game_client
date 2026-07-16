@@ -1,0 +1,62 @@
+# TriggerOn client configuration. The game never writes this file; changes
+# made in game go to user_settings.toml next to it.
+
+[network]
+# "mock"   in-process server, no real networking
+# "local"  ENet to local_host
+# "remote" ENet to remote_host
+mode = "mock"
+
+server_port = 7777
+
+local_host  = "127.0.0.1"
+remote_host = "127.0.0.1"
+
+[client]
+# Window size when [display].width/height are 0 (Auto) in windowed mode.
+window_width  = 1920
+window_height = 1080
+
+# mode, width, height and monitor_index change through the settings page's
+# APPLY button and revert after 15 s unless confirmed, so a black-screen mode
+# undoes itself.
+[display]
+# "windowed"   bordered, non-resizable, centered on the monitor
+# "borderless" covers the whole monitor at native resolution
+# "exclusive"  DXGI fullscreen with a mode switch to width/height
+mode          = "windowed"
+
+# 0 = Auto: the monitor's desktop resolution, except windowed, which uses
+# [client] because a desktop-sized window would push its title bar off screen.
+# Borderless ignores these.
+width         = 1920
+height        = 1080
+
+# Filters the settings page's resolution list only: "all" | "16:9" | "16:10" | "21:9" | "4:3"
+aspect_ratio  = "all"
+
+# DXGI output index; 0 is the primary monitor.
+monitor_index = 0
+
+# These apply immediately, with no confirm dialog.
+vsync         = true    # Present() sync interval 1 vs 0
+fov           = 90.0    # FPS camera VERTICAL field of view, in degrees
+max_fps       = 0       # 0 = uncapped; only has an effect with vsync = false
+
+# Each run writes to "<root>/<YYYY-MM-DD_HH-MM-SS>/", one file per category
+# (jump.log, corr.log, ...). A relative root is exe-relative in Release builds.
+[log]
+enabled = true
+root    = "logs"
+
+[debug]
+# "game"    straight into a match
+# "title"   title menu
+# "ui_test" UI sandbox: no gameplay, no 3D, all input to the UI
+# "editor"  level editor (Debug builds only; Release falls back to "game")
+start_scene             = "title"
+error_threshold         = 0.5    # corrections with error <= this aren't logged, unless log_every_correction
+log_every_correction    = false  # log every server correction (noisy)
+log_jump_events         = true
+log_softmode_state      = true   # log SOFT_FALLBACK + periodic SOFT_PERSIST samples
+softmode_sample_ticks   = 16     # 16 ticks at 32 Hz = 0.5 s

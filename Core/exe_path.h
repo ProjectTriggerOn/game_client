@@ -1,15 +1,7 @@
 #pragma once
-//=============================================================================
-// exe_path.h
-//
-// Absolute directory of the running executable. Resolve files (config, logs)
-// exe-relative rather than CWD-relative so launching the shipped build from a
-// wrong working directory — a Start-menu/desktop shortcut with a blank
-// "Start in", or a script that chdir's elsewhere — cannot send a mandatory
-// file load to the wrong place (config.toml missing => hard crash before any
-// window; see Core/config.h). Mirrors the exe-relative resolution the UI layer
-// already does for Ultralight (UI/ui_manager.cpp GetExeDirA / GetUiRoot).
-//=============================================================================
+// Directory of the running executable. Config, logs and the DLL search path
+// resolve against it so a shortcut with a blank "Start in" or a script launched
+// from elsewhere still finds them.
 
 #include <string>
 
@@ -25,4 +17,14 @@ inline std::string ExeDirA()
     std::string s(buf, (n > 0 && n < MAX_PATH) ? n : 0u);
     size_t slash = s.find_last_of("\\/");
     return (slash == std::string::npos) ? std::string() : s.substr(0, slash + 1);
+}
+
+// For AddDllDirectory and other PCWSTR-only APIs.
+inline std::wstring ExeDirW()
+{
+    wchar_t buf[MAX_PATH];
+    DWORD n = ::GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    std::wstring s(buf, (n > 0 && n < MAX_PATH) ? n : 0u);
+    size_t slash = s.find_last_of(L"\\/");
+    return (slash == std::wstring::npos) ? std::wstring() : s.substr(0, slash + 1);
 }

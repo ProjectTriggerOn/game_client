@@ -1,15 +1,5 @@
 #pragma once
-//=============================================================================
-// config.h
-//
-// Global configuration singleton using toml++.
-// Header-only — include this file and call Config::GetInstance().Load(path).
-//
-// Usage:
-//   Config::GetInstance().Load("../config.toml");
-//   auto host = Config::GetInstance().ServerHost();
-//   int  port = Config::GetInstance().ServerPort();
-//=============================================================================
+// Global configuration singleton over toml++ (header-only).
 
 #include <string>
 #include <stdexcept>

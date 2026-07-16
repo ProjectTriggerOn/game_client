@@ -75,23 +75,42 @@ static std::string g_NetworkMode;
 
 int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused]] _In_ LPSTR lpCmdLine, _In_ int nCmdShow)
 {
+	// MUST be first: DLLs ship in bin\ and are all /DELAYLOAD-ed, so none has
+	// resolved yet. This also drops CWD and PATH from the DLL search order, which
+	// is why the post-build stages every DLL into $(TargetDir).
+	SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+	AddDllDirectory((ExeDirW() + L"bin").c_str());
+
+#if !defined(_DEBUG) && !defined(DEBUG)
+	// Release: every asset loader uses a CWD-relative literal
+	// ("resource/shader/*.cso", "resource/texture/*.png", "resource/model/*.fbx",
+	// "resource/maps/default.map"), so the game silently only worked when the CWD
+	// happened to be the exe dir — i.e. an Explorer double-click. A shortcut with
+	// a blank "Start in", or any script launch, made every shader load fail.
+	// The shipped layout puts all of it beside the exe, so pin the CWD there and
+	// the whole class is fixed at once. Debug is excluded — it deliberately runs
+	// on VS's CWD, the project dir, where its resource/ and config/ live.
+	//
+	// This targets the SHIPPED artifact. Running a locally-built x64\Release exe
+	// in place still won't work: the post-build stages resource\ to the project
+	// dir, not next to that exe. That was already broken before this (the UI
+	// white-screened for the same reason) — build the zip, or use Debug.
+	SetCurrentDirectoryW(ExeDirW().c_str());
+#endif
+
 	(void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
 	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-	// Load global config early so window size settings are available.
-	// Resolve exe-relative first so the shipped build finds config.toml no
-	// matter the CWD (a shortcut with a blank "Start in", or a script launch);
-	// fall back to the CWD-relative name so the Debug/dev workflow — run from
-	// game_client/ where config.toml lives — still finds it. A truly missing
-	// file no longer crashes: Config::Load falls back to built-in defaults.
+	// Load config early (window size). Exe-relative first, then CWD-relative for
+	// Debug; a missing file falls back to built-in defaults.
 	{
 		const std::string exeDir = ExeDirA();
-		std::string cfgPath  = exeDir + "config.toml";
-		std::string userPath = exeDir + "user_settings.toml";
+		std::string cfgPath  = exeDir + "config\\config.toml";
+		std::string userPath = exeDir + "config\\user_settings.toml";
 		if (!std::filesystem::exists(cfgPath)) {
-			cfgPath  = "config.toml";          // CWD (Debug: project dir)
-			userPath = "user_settings.toml";
+			cfgPath  = "config\\config.toml";
+			userPath = "config\\user_settings.toml";
 		}
 		Config::GetInstance().Load(cfgPath, userPath);
 	}
