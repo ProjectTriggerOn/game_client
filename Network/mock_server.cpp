@@ -724,19 +724,10 @@ static void PaceBot(NetPlayerState& s, const DirectX::XMFLOAT3& base,
     s.velocity = { cosf(a) * PACE_AMP * PACE_W, 0.0f, 0.0f };
 }
 
-//-----------------------------------------------------------------------------
-// UpdateBots - Advance every remote bot one tick.
-//
-// Each live bot moves with the shared display-bot pace (PaceBot), runs its
-// intermittent-fire / auto-reload AI (UpdateBotWeapon), then publishes ammo +
-// tick into its wire state. Dead bots hold still and count down to respawn.
-// Movement is identical to before — only the combat/fire behaviour is new.
-//
-// NOTE: the pace peaks at amp*w = 0.9 m/s, so the 62.5ms interpolation delay
-// displaces a rendered bot only ~0.056m — inside the 0.3m capsule radius. The
-// server-side rewind below still runs (so fast-moving bots stay hittable), but
-// at this speed it is no longer required to land tracking shots.
-//-----------------------------------------------------------------------------
+// Dead bots hold still and count down to respawn. Bots never run out of
+// reserve ammo. The pace peaks at 0.9 m/s, so the interpolation delay offsets a
+// rendered bot by only ~0.056 m, inside the capsule radius; lag-comp rewind
+// still runs but isn't needed to land tracking shots at this speed.
 void MockServer::UpdateBots()
 {
     const float t = static_cast<float>(m_ServerTime);
@@ -757,8 +748,6 @@ void MockServer::UpdateBots()
         PaceBot(b.state, b.base, t, b.phase);
         UpdateBotWeapon(b, i);
 
-        b.state.ammo        = b.ammo;
-        b.state.ammoReserve = WeaponConfig::MAX_RESERVE;  // bots never run dry
         b.state.tickId      = m_CurrentTick;
     }
 }
@@ -779,7 +768,7 @@ void MockServer::UpdateBotWeapon(Bot& b, int index)
         if (b.reloadTimer <= 0.0)
         {
             b.reloadTimer = 0.0;
-            b.ammo = WeaponConfig::MAG_SIZE;
+            b.state.ammo = WeaponConfig::MAG_SIZE;
             flags &= ~(NetStateFlags::IS_RELOADING | NetStateFlags::IS_RELOAD_EMPTY);
             b.firing = false;
             b.burstTimer = BOT_GAP_TIME;
@@ -797,13 +786,13 @@ void MockServer::UpdateBotWeapon(Bot& b, int index)
         if (b.fireTimer <= 0.0)
         {
             b.fireTimer += 60.0 / BOT_FIRE_RPM;
-            if (b.ammo > 0)
+            if (b.state.ammo > 0)
             {
-                b.ammo--;
+                b.state.ammo--;
                 b.state.fireCounter++;
                 BotFireShot(b, index);
             }
-            if (b.ammo == 0)
+            if (b.state.ammo == 0)
             {
                 b.reloadTimer = WeaponConfig::RELOAD_OUT_OF_AMMO_DURATION;
                 flags |= NetStateFlags::IS_RELOADING | NetStateFlags::IS_RELOAD_EMPTY;
@@ -848,12 +837,11 @@ void MockServer::RespawnBot(Bot& b, int index)
     s.stateFlags |= NetStateFlags::IS_GROUNDED;
 
     b.respawnTimer = 0.0;
-    b.ammo = WeaponConfig::MAG_SIZE;
     b.reloadTimer = 0.0;
     b.fireTimer = 0.0;
     b.firing = false;
     b.burstTimer = BOT_GAP_TIME + 0.2 * index;  // re-stagger
-    s.ammo = b.ammo;
+    s.ammo = WeaponConfig::MAG_SIZE;
     s.ammoReserve = WeaponConfig::MAX_RESERVE;
 }
 
