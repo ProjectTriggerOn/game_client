@@ -124,9 +124,9 @@ private:
 
     Bot m_Bots[NUM_BOTS]{};
 
-    // Local player combat state
+    // Ammo and fireCounter live in m_PlayerState; only server-private timers
+    // are kept here.
     double   m_FireTimer = 0.0;
-    uint16_t m_FireCounter = 0;
     double   m_PlayerRespawnTimer = 0.0;  // counts down while the player IS_DEAD
 
     // Match and scoring state, broadcast in every snapshot.
@@ -137,10 +137,6 @@ private:
     double   m_MatchTimeRemaining = MatchConfig::MATCH_DURATION;
     uint32_t m_KillSeq = 0;
     KillFeedEntry m_RecentKills[KILL_FEED_SIZE] = {};
-
-    // Ammo
-    uint8_t m_Ammo = WeaponConfig::MAG_SIZE;
-    uint8_t m_AmmoReserve = WeaponConfig::MAX_RESERVE;
 
     // Player collision parameters (must match PlayerFps)
     static constexpr float PLAYER_HEIGHT = 1.6f;
