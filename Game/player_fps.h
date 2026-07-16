@@ -74,6 +74,11 @@ public:
 	float GetCorrectionError() const { return m_CorrectionError; }
 
 private:
+	// Consume one round and, if that emptied the mag, start the out-of-ammo
+	// reload immediately, mirroring GameServer::ProcessFiring. Every fire site
+	// must go through this.
+	void ConsumeRound();
+
 	// Predicted; authoritative state comes from the server.
 	DirectX::XMFLOAT3 m_Position;         // Logic/Gameplay position
 	DirectX::XMFLOAT3 m_Velocity;

@@ -132,6 +132,21 @@ void PlayerFps::SetTeam(uint8_t teamId)
 	}
 }
 
+// Client mirror of GameServer::ProcessFiring's ammo path. The server arms the
+// empty reload the instant the mag runs dry, so every fire site here must too,
+// or the server runs its reload while the client sits at 0 waiting for the next
+// trigger pull. Ammo is predicted, never rolled back, and not synced during a
+// reload, so nothing downstream repairs a mismatch. The refill still happens
+// only on the state machine's natural timeout.
+void PlayerFps::ConsumeRound()
+{
+	m_Ammo--;
+	m_FireCounter++;
+
+	if (m_Ammo == 0 && m_AmmoReserve > 0)
+		m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+}
+
 void PlayerFps::Update(double elapsed_time)
 {
 	const float frameDt = static_cast<float>(elapsed_time);
@@ -264,13 +279,13 @@ void PlayerFps::Update(double elapsed_time)
 			if (!m_TransitionFiring) {
 				m_TransitionFiring = true;
 				m_FireTimer = 0.0;
-				if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
+				if (m_Ammo > 0) { ConsumeRound(); }
 			} else {
 				m_FireTimer += frameDt;
 				const double fireInterval = 60.0 / m_WeaponRPM;
 				if (m_FireTimer >= fireInterval) {
 					m_FireTimer -= fireInterval;
-					if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
+					if (m_Ammo > 0) { ConsumeRound(); }
 				}
 			}
 		}
@@ -287,8 +302,10 @@ void PlayerFps::Update(double elapsed_time)
 			// First shot on press
 			m_StateMachine->SetWeaponState(WeaponState::ADS_FIRING);
 			m_FireTimer = 0.0;
-			m_Ammo--; m_FireCounter++;
+			ConsumeRound();   // may immediately override *_FIRING with the empty reload
 		} else if (m_AmmoReserve > 0) {
+			// Fallback: only reachable if the mag was zeroed from outside a shot
+			// (e.g. an ammo sync), since ConsumeRound auto-reloads on the last round.
 			m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 		}
 	}
@@ -301,29 +318,32 @@ void PlayerFps::Update(double elapsed_time)
 	if (m_StateMachine->GetWeaponState() == WeaponState::ADS_FIRING)
 	{
 		if (isPressingLeft) {
-			// Full-auto: accumulate timer and fire at RPM interval
 			m_FireTimer += frameDt;
 			const double fireInterval = 60.0 / m_WeaponRPM;
 			if (m_FireTimer >= fireInterval) {
 				m_FireTimer -= fireInterval;
 				m_Animator->SetSameAniOverlapAllow(true);
-				if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
+				if (m_Ammo > 0) { ConsumeRound(); }
 				else if (m_AmmoReserve > 0) {
+					// Only reachable if the mag was zeroed outside a shot (e.g. an
+					// ammo sync); ConsumeRound auto-reloads on the last round.
 					m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 				}
 			}
 		}
 	}
 
-	// ---- HIP FIRE: click to start, hold for full-auto ----
+	// Hip fire: click to start, hold for full-auto.
 	if (isPressingLeft && m_StateMachine->GetWeaponState() == WeaponState::HIP)
 	{
 		if (m_Ammo > 0) {
 			// First shot on press
 			m_StateMachine->SetWeaponState(WeaponState::HIP_FIRING);
 			m_FireTimer = 0.0;
-			m_Ammo--; m_FireCounter++;
+			ConsumeRound();   // may immediately override *_FIRING with the empty reload
 		} else if (m_AmmoReserve > 0) {
+			// Fallback: only reachable if the mag was zeroed from outside a shot
+			// (e.g. an ammo sync), since ConsumeRound auto-reloads on the last round.
 			m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 		}
 	}
@@ -337,8 +357,10 @@ void PlayerFps::Update(double elapsed_time)
 			if (m_FireTimer >= fireInterval) {
 				m_FireTimer -= fireInterval;
 				m_Animator->SetSameAniOverlapAllow(true);
-				if (m_Ammo > 0) { m_Ammo--; m_FireCounter++; }
+				if (m_Ammo > 0) { ConsumeRound(); }
 				else if (m_AmmoReserve > 0) {
+					// Fallback: only reachable if the mag was zeroed from outside
+					// a shot (e.g. an ammo sync), since ConsumeRound auto-reloads.
 					m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 				}
 			}
