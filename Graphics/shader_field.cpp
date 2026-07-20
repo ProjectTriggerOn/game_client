@@ -26,7 +26,7 @@ bool Shader_Field_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContex
 	HRESULT hr;
 
 	if (!pDevice || !pContext) {
-		hal::dout << "Shader_Field_Initialize() : ERROR" << std::endl;
+		hal::dout << "Shader_Field_Initialize() : the given device or device context is invalid" << std::endl;
 		return false;
 	}
 
@@ -54,7 +54,7 @@ bool Shader_Field_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContex
 	hr = g_pDevice->CreateVertexShader(vsbinary_pointer, filesize, nullptr, &g_pVertexShader);
 
 	if (FAILED(hr)) {
-		hal::dout << "Shader_Field_Initialize()" << std::endl;
+		hal::dout << "Shader_Field_Initialize() : failed to create the vertex shader" << std::endl;
 		delete[] vsbinary_pointer;
 		return false;
 	}
@@ -106,7 +106,7 @@ bool Shader_Field_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContex
 	delete[] psbinary_pointer;
 
 	if (FAILED(hr)) {
-		hal::dout << "Shader_Field_Initialize() Error" << std::endl;
+		hal::dout << "Shader_Field_Initialize() : failed to create the pixel shader" << std::endl;
 		return false;
 	}
 
