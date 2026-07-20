@@ -24,7 +24,7 @@ bool Shader_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 	HRESULT hr;
 
 	if (!pDevice || !pContext) {
-		hal::dout << "Shader_Initialize() : �^����ꂽ�f�o�C�X���R���e�L�X�g���s���ł�" << std::endl;
+		hal::dout << "Shader_Initialize() : the given device or device context is invalid" << std::endl;
 		return false;
 	}
 
@@ -37,7 +37,7 @@ bool Shader_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 	std::ifstream ifs_vs("resource/shader/shader_vertex_2d.cso", std::ios::binary);
 
 	if (!ifs_vs) {
-		MessageBox(nullptr, "���_�V�F�[�_�[�̓ǂݍ��݂Ɏ��s���܂���\n\nshader_vertex_2d.cso", "�G���[", MB_OK);
+		MessageBox(nullptr, "Failed to load the vertex shader.\n\nshader_vertex_2d.cso", "Error", MB_OK);
 		return false;
 	}
 
@@ -56,7 +56,7 @@ bool Shader_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 	hr = g_pDevice->CreateVertexShader(vsbinary_pointer, filesize, nullptr, &g_pVertexShader);
 
 	if (FAILED(hr)) {
-		hal::dout << "Shader_Initialize() : ���_�V�F�[�_�[�̍쐬�Ɏ��s���܂���" << std::endl;
+		hal::dout << "Shader_Initialize() : failed to create the vertex shader" << std::endl;
 		delete[] vsbinary_pointer; // ���������[�N���Ȃ��悤�Ƀo�C�i���f�[�^�̃o�b�t�@����
 		return false;
 	}
@@ -76,7 +76,7 @@ bool Shader_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 	delete[] vsbinary_pointer; // �o�C�i���f�[�^�̃o�b�t�@����
 
 	if (FAILED(hr)) {
-		hal::dout << "Shader_Initialize() : ���_���C�A�E�g�̍쐬�Ɏ��s���܂���" << std::endl;
+		hal::dout << "Shader_Initialize() : failed to create the input layout" << std::endl;
 		return false;
 	}
 
@@ -92,7 +92,7 @@ bool Shader_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 
 	std::ifstream ifs_ps("resource/shader/shader_pixel_2d.cso", std::ios::binary);
 	if (!ifs_ps) {
-		MessageBox(nullptr, "�s�N�Z���V�F�[�_�[�̓ǂݍ��݂Ɏ��s���܂���\n\nshader_pixel_2d.cso", "�G���[", MB_OK);
+		MessageBox(nullptr, "Failed to load the pixel shader.\n\nshader_pixel_2d.cso", "Error", MB_OK);
 		return false;
 	}
 
