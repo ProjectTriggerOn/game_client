@@ -1,5 +1,6 @@
 #ifdef EDITOR_ENABLED
 #include "model_catalog.h"
+#include "model_asset_io.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -14,16 +15,7 @@ namespace {
 void ModelCatalog_Init(const char* dir) {
     g_Names.clear();
     g_Dir = dir ? dir : "resource/model";
-    std::string pattern = g_Dir + "\\*.fbx";
-    WIN32_FIND_DATAA fd{};
-    HANDLE h = FindFirstFileA(pattern.c_str(), &fd);
-    if (h != INVALID_HANDLE_VALUE) {
-        do {
-            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-                g_Names.push_back(g_Dir + "/" + fd.cFileName);
-        } while (FindNextFileA(h, &fd));
-        FindClose(h);
-    }
+    g_Names = ModelAssetIo::ListFbx(g_Dir);
 }
 
 int         ModelCatalog_Count()      { return (int)g_Names.size(); }

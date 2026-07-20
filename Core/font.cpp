@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "direct3d.h"
+#include "font_metrics.h"
 
 // Render info for a single BMFont glyph.
 struct CharInfo
@@ -21,38 +22,6 @@ struct CharInfo
 
 static int g_FontTextureID = -1;
 static std::map<wchar_t, CharInfo> g_CharMap;
-
-// Parses a single "char ..." line from a BMFont .fnt file.
-static void ParseCharLine(const std::string& line)
-{
-	std::stringstream ss(line);
-	std::string token;
-	int charId = 0;
-	CharInfo info = {};
-
-	while (ss >> token)
-	{
-		size_t pos = token.find('=');
-		if (pos == std::string::npos) continue;
-
-		std::string key = token.substr(0, pos);
-		int value = std::stoi(token.substr(pos + 1));
-
-		if (key == "id") charId = value;
-		else if (key == "x") info.srcX = value;
-		else if (key == "y") info.srcY = value;
-		else if (key == "width") info.srcW = value;
-		else if (key == "height") info.srcH = value;
-		else if (key == "xoffset") info.xoffset = value;
-		else if (key == "yoffset") info.yoffset = value;
-		else if (key == "xadvance") info.xadvance = value;
-	}
-
-	if (charId != 0 && info.srcW > 0 && info.srcH > 0)
-	{
-		g_CharMap[static_cast<wchar_t>(charId)] = info;
-	}
-}
 
 // Unknown glyphs advance 16 px.
 static int GetCharWidth(wchar_t c)
@@ -70,17 +39,7 @@ void Font_Initialize()
 	g_FontTextureID = Texture_LoadFromFile(L"resource/texture/rfont_0.png");
 	g_CharMap.clear();
 
-	std::ifstream file("resource/texture/rfont.fnt");
-
-	std::string line;
-	while (std::getline(file, line))
-	{
-		if (line.rfind("char ", 0) == 0)
-		{
-			ParseCharLine(line);
-		}
-	}
-	file.close();
+	FontMetrics::Load("resource/texture/rfont.fnt", g_CharMap);
 }
 
 void Font_Finalize()

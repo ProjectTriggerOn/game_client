@@ -13,6 +13,9 @@
     <Filter Include="Network">
       <UniqueIdentifier>{4D5E6F7A-8B9C-0D1E-2F3A-4B5C6D7E8F9A}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Audio">
+      <UniqueIdentifier>{7A8B9C0D-1E2F-3A4B-5C6D-7E8F9A0B1C2D}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Shaders">
       <UniqueIdentifier>{5E6F7A8B-9C0D-1E2F-3A4B-5C6D7E8F9A0B}</UniqueIdentifier>
     </Filter>
@@ -61,6 +64,9 @@
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="Core\input_producer.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\asset_files.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="Core\font.cpp">
@@ -229,6 +235,27 @@
     </ClInclude>
     <ClInclude Include="Core\input_producer.h">
       <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Audio\audio_asset_io.h">
+      <Filter>Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Audio\cooked_audio.h">
+      <Filter>Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\font_metrics.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Graphics\cooked_texture.h">
+      <Filter>Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\asset_files.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Graphics\asset_texture.h">
+      <Filter>Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Graphics\model_asset_io.h">
+      <Filter>Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Core\font.h">
       <Filter>Core</Filter>

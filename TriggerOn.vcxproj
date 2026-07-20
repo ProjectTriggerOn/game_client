@@ -73,7 +73,7 @@
   <PropertyGroup Label="UserMacros" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
-      <AdditionalIncludeDirectories>./Core;./Graphics;./Game;./Network;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);./Core;./Graphics;./Game;./Network;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;_DEBUG;_WINDOWS;EDITOR_ENABLED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -86,7 +86,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <ClCompile>
-      <AdditionalIncludeDirectories>./Core;./Graphics;./Game;./Network;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);./Core;./Graphics;./Game;./Network;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level3</WarningLevel>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -103,7 +103,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level4</WarningLevel>
       <AdditionalOptions>/external:I./ThirdParty/ultralight/include %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
@@ -126,12 +126,31 @@
       <DelayLoadDLLs>Ultralight.dll;UltralightCore.dll;AppCore.dll;assimp-vc143-mt.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
     </Link>
     <PostBuildEvent>
+      <!-- The xcopy lines populate $(ProjectDir)resource\, which release.yml packages
+           into the ZIP; that leaves $(TargetDir) itself unrunnable. Release pins the CWD
+           to the exe dir (main.cpp) and ui_manager.cpp resolves its roots exe-relative
+           with no CWD fallback, so the assets have to BE beside the exe — hence the
+           Release-only robocopy, which also makes a local build rehearse the shipped
+           layout. It must stay LAST: the lines above write this build's fresh .cso.
+
+           /MIR rather than xcopy because xcopy cannot delete, and a stale leftover here
+           would mask the missing-file bug this staging exists to catch (x64\Debug\resources\
+           is 6 MB of exactly that). It is incremental, so the 65 MB is
+           paid once. robocopy calls 0-7 success, which MSBuild reads as failure — hence the
+           errorlevel reset, kept inside the Release guard so Debug still propagates its own. -->
       <Command>xcopy /D /Y /I "$(TargetDir)*.cso" "$(ProjectDir)resource\shader\"
 xcopy /D /Y /I "$(TargetDir)ui\*.cso" "$(ProjectDir)resource\shader\ui\"
 xcopy /Y /D "$(ProjectDir)ThirdParty\ultralight\bin\*.dll" "$(TargetDir)"
 xcopy /Y /D "$(ProjectDir)assimp-vc143-mt.dll" "$(TargetDir)"
 if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ui_src" "$(ProjectDir)resource\ui\"
-if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdParty\ultralight\resources" "$(ProjectDir)resource\ultralight\resources\"</Command>
+if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdParty\ultralight\resources" "$(ProjectDir)resource\ultralight\resources\"
+if "$(ConfigurationName)" == "Release" (
+robocopy "$(ProjectDir)resource" "$(TargetDir)resource" /MIR /NJH /NJS /NFL /NDL /NP
+if errorlevel 8 exit /b 1
+xcopy /Y /D /I "$(ProjectDir)config\config.toml" "$(TargetDir)config\"
+if errorlevel 1 exit /b 1
+exit /b 0
+)</Command>
     </PostBuildEvent>
     <FxCompile>
       <ShaderType>Pixel</ShaderType>
@@ -142,7 +161,7 @@ if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdPart
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level4</WarningLevel>
       <AdditionalOptions>/external:I./ThirdParty/ultralight/include %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
@@ -169,12 +188,31 @@ if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdPart
       <DelayLoadDLLs>Ultralight.dll;UltralightCore.dll;AppCore.dll;assimp-vc143-mt.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
     </Link>
     <PostBuildEvent>
+      <!-- The xcopy lines populate $(ProjectDir)resource\, which release.yml packages
+           into the ZIP; that leaves $(TargetDir) itself unrunnable. Release pins the CWD
+           to the exe dir (main.cpp) and ui_manager.cpp resolves its roots exe-relative
+           with no CWD fallback, so the assets have to BE beside the exe — hence the
+           Release-only robocopy, which also makes a local build rehearse the shipped
+           layout. It must stay LAST: the lines above write this build's fresh .cso.
+
+           /MIR rather than xcopy because xcopy cannot delete, and a stale leftover here
+           would mask the missing-file bug this staging exists to catch (x64\Debug\resources\
+           is 6 MB of exactly that). It is incremental, so the 65 MB is
+           paid once. robocopy calls 0-7 success, which MSBuild reads as failure — hence the
+           errorlevel reset, kept inside the Release guard so Debug still propagates its own. -->
       <Command>xcopy /D /Y /I "$(TargetDir)*.cso" "$(ProjectDir)resource\shader\"
 xcopy /D /Y /I "$(TargetDir)ui\*.cso" "$(ProjectDir)resource\shader\ui\"
 xcopy /Y /D "$(ProjectDir)ThirdParty\ultralight\bin\*.dll" "$(TargetDir)"
 xcopy /Y /D "$(ProjectDir)assimp-vc143-mt.dll" "$(TargetDir)"
 if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ui_src" "$(ProjectDir)resource\ui\"
-if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdParty\ultralight\resources" "$(ProjectDir)resource\ultralight\resources\"</Command>
+if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdParty\ultralight\resources" "$(ProjectDir)resource\ultralight\resources\"
+if "$(ConfigurationName)" == "Release" (
+robocopy "$(ProjectDir)resource" "$(TargetDir)resource" /MIR /NJH /NJS /NFL /NDL /NP
+if errorlevel 8 exit /b 1
+xcopy /Y /D /I "$(ProjectDir)config\config.toml" "$(TargetDir)config\"
+if errorlevel 1 exit /b 1
+exit /b 0
+)</Command>
     </PostBuildEvent>
     <FxCompile>
       <ShaderType>Pixel</ShaderType>
@@ -184,6 +222,10 @@ if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdPart
     </FxCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <None Include="assets.lock" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Core\asset_files.cpp" />
     <ClCompile Include="Core\font.cpp" />
     <ClCompile Include="Game\collision.cpp" />
     <ClCompile Include="Game\collision_world.cpp" />
@@ -258,6 +300,13 @@ if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdPart
     <ClCompile Include="UI\ui_hot_reload.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Audio\audio_asset_io.h" />
+    <ClInclude Include="Audio\cooked_audio.h" />
+    <ClInclude Include="Core\font_metrics.h" />
+    <ClInclude Include="Graphics\cooked_texture.h" />
+    <ClInclude Include="Core\asset_files.h" />
+    <ClInclude Include="Graphics\asset_texture.h" />
+    <ClInclude Include="Graphics\model_asset_io.h" />
     <ClInclude Include="Core\font.h" />
     <ClInclude Include="Game\collision.h" />
     <ClInclude Include="Game\collision_world.h" />
@@ -435,6 +484,19 @@ if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdPart
   <ItemGroup>
     <Library Include="ThirdParty\enet\lib\enet.lib" />
   </ItemGroup>
+  <Target Name="GenerateAssetVersion" BeforeTargets="ClCompile">
+    <ReadLinesFromFile File="$(ProjectDir)assets.lock">
+      <Output TaskParameter="Lines" ItemName="_AssetVersion" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_AssetId>@(_AssetVersion)</_AssetId>
+    </PropertyGroup>
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(_AssetId)', '^[a-f0-9]{40}$'))"
+           Text="assets.lock must contain one full lowercase commit ID." />
+    <MakeDir Directories="$(IntDir)" />
+    <WriteLinesToFile File="$(IntDir)asset_version.h" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="#define TRIGGERON_ASSET_VERSION &quot;$(_AssetId)&quot;" />
+  </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
