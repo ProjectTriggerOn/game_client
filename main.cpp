@@ -49,6 +49,8 @@
 #include "config.h"
 #include "exe_path.h"
 #include "debug_log.h"
+#include "asset_files.h"
+#include "asset_version.h"
 #include "game.h"
 #include "map.h"
 #include "mouse_policy.h"
@@ -86,19 +88,9 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	AddDllDirectory((ExeDirW() + L"bin").c_str());
 
 #if !defined(_DEBUG) && !defined(DEBUG)
-	// Release: every asset loader uses a CWD-relative literal
-	// ("resource/shader/*.cso", "resource/texture/*.png", "resource/model/*.fbx",
-	// "resource/maps/default.map"), so the game silently only worked when the CWD
-	// happened to be the exe dir — i.e. an Explorer double-click. A shortcut with
-	// a blank "Start in", or any script launch, made every shader load fail.
-	// The shipped layout puts all of it beside the exe, so pin the CWD there and
-	// the whole class is fixed at once. Debug is excluded — it deliberately runs
-	// on VS's CWD, the project dir, where its resource/ and config/ live.
-	//
-	// This targets the SHIPPED artifact. Running a locally-built x64\Release exe
-	// in place still won't work: the post-build stages resource\ to the project
-	// dir, not next to that exe. That was already broken before this (the UI
-	// white-screened for the same reason) — build the zip, or use Debug.
+	// Asset loaders use CWD-relative paths, so Release pins the CWD to the exe
+	// dir (Debug runs on VS's project-dir CWD). Unconditional on purpose: a
+	// missing resource\ should fail loudly, not run on an inherited CWD's assets.
 	SetCurrentDirectoryW(ExeDirW().c_str());
 #endif
 
@@ -130,6 +122,18 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	});
 
 	DebugLog_Initialize();
+
+	constexpr auto pak = "resource/game.pak";
+	std::error_code pakError;
+	const bool hasPak = std::filesystem::exists(pak, pakError);
+	if (pakError || (hasPak && !AssetFiles::Mount(pak, TRIGGERON_ASSET_VERSION))) {
+		MessageBoxA(nullptr, "Cannot read resource/game.pak for asset version "
+			TRIGGERON_ASSET_VERSION ". Replace the pack or remove it to run with loose assets.",
+			"TriggerOn", MB_OK | MB_ICONERROR);
+		DebugLog_Finalize();
+		return 1;
+	}
+	if (hasPak) DebugLog_Printf("asset", "Mounted %s for %s", pak, TRIGGERON_ASSET_VERSION);
 
 	HWND hWnd = GameWindow_Generate(hInstance);
 

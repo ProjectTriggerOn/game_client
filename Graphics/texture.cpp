@@ -56,16 +56,19 @@ int Texture_LoadFromFile(const wchar_t* pFilename)
 		HRESULT hr;
 		hr = CreateWICTextureFromFile(g_pDevice, g_pContext, pFilename, &g_Textures[i].pTexture, &g_Textures[i].pTextureView);
 
+		// Check hr before touching the texture: on failure pTexture is null.
+		if (FAILED(hr)) {
+			std::wstring message = L"Failed to load the texture.\n\n";
+			message += pFilename;
+			MessageBoxW(nullptr, message.c_str(), L"Error", MB_OK | MB_ICONERROR);
+			return -1;
+		}
+
 		ID3D11Texture2D* pTexture = (ID3D11Texture2D*)g_Textures[i].pTexture;
 		D3D11_TEXTURE2D_DESC t2desc;
 		pTexture->GetDesc(&t2desc);
 		g_Textures[i].width = t2desc.Width;
 		g_Textures[i].height = t2desc.Height;
-
-		if (FAILED(hr)) {
-			MessageBoxW(nullptr, L"テクスチャの読み込みに失敗しました", pFilename, MB_OK | MB_ICONERROR);
-			return -1;
-		}
 
 		g_Textures[i].filename = pFilename;
 

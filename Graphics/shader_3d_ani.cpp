@@ -31,7 +31,7 @@ bool Shader_3D_Ani_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pConte
 	HRESULT hr;
 
 	if (!pDevice || !pContext) {
-		hal::dout << "Shader_3D_Ani_Initialize() : ERROR" << std::endl;
+		hal::dout << "Shader_3D_Ani_Initialize() : the given device or device context is invalid" << std::endl;
 		return false;
 	}
 
@@ -40,7 +40,7 @@ bool Shader_3D_Ani_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pConte
 
 	std::ifstream ifs_vs("resource/shader/shader_vertex_3d_ani.cso", std::ios::binary);
 	if (!ifs_vs) {
-		MessageBox(nullptr, "shader_vertex_3d_ani.cso not found", "error", MB_OK);
+		MessageBox(nullptr, "Failed to load the vertex shader.\n\nshader_vertex_3d_ani.cso", "Error", MB_OK | MB_ICONERROR);
 		return false;
 	}
 
@@ -54,7 +54,7 @@ bool Shader_3D_Ani_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pConte
 
 	hr = g_pDevice->CreateVertexShader(vsbinary.data(), filesize, nullptr, &g_pVertexShader);
 	if (FAILED(hr)) {
-		hal::dout << "Shader_3D_Ani_Initialize() CreateVertexShader failed" << std::endl;
+		hal::dout << "Shader_3D_Ani_Initialize() : failed to create the vertex shader" << std::endl;
 		return false;
 	}
 
@@ -69,7 +69,7 @@ bool Shader_3D_Ani_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pConte
 
 	hr = g_pDevice->CreateInputLayout(layout, ARRAYSIZE(layout), vsbinary.data(), filesize, &g_pInputLayout);
 	if (FAILED(hr)) {
-		hal::dout << "Shader_3D_Ani_Initialize() CreateInputLayout failed" << std::endl;
+		hal::dout << "Shader_3D_Ani_Initialize() : failed to create the input layout" << std::endl;
 		return false;
 	}
 
@@ -85,7 +85,7 @@ bool Shader_3D_Ani_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pConte
 
 	std::ifstream ifs_ps("resource/shader/shader_pixel_3d_ani.cso", std::ios::binary);
 	if (!ifs_ps) {
-		MessageBox(nullptr, "shader_pixel_3d_ani.cso not found", "error", MB_OK);
+		MessageBox(nullptr, "Failed to load the pixel shader.\n\nshader_pixel_3d_ani.cso", "Error", MB_OK | MB_ICONERROR);
 		return false;
 	}
 
@@ -99,7 +99,7 @@ bool Shader_3D_Ani_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pConte
 
 	hr = g_pDevice->CreatePixelShader(psbinary.data(), filesize, nullptr, &g_pPixelShader);
 	if (FAILED(hr)) {
-		hal::dout << "Shader_3D_Ani_Initialize() CreatePixelShader failed" << std::endl;
+		hal::dout << "Shader_3D_Ani_Initialize() : failed to create the pixel shader" << std::endl;
 		return false;
 	}
 

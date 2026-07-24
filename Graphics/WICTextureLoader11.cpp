@@ -25,6 +25,8 @@
 // For now, we just load the first frame (note: DirectXTex supports multi-frame images)
 
 #include "WICTextureLoader11.h"
+#include "asset_files.h"
+#include "cooked_texture.h"
 
 #include <dxgiformat.h>
 
@@ -1039,6 +1041,27 @@ HRESULT DirectX::CreateWICTextureFromFileEx(
     if (textureView && !(bindFlags & D3D11_BIND_SHADER_RESOURCE))
     {
         return E_INVALIDARG;
+    }
+
+    // Read through AssetFiles so packed assets, cooked or raw, decode through
+    // the same loaders as loose files.
+    AssetFiles::Bytes bytes;
+    if (AssetFiles::Read(fileName, bytes))
+    {
+        if (CookedTexture::IsCooked(bytes.data(), bytes.size()))
+        {
+            return CookedTexture::LoadTexture(d3dDevice, d3dContext,
+                bytes.data(), bytes.size(), loadFlags, texture, textureView);
+        }
+        const HRESULT hr = DirectX::CreateWICTextureFromMemoryEx(d3dDevice, d3dContext,
+            bytes.data(), bytes.size(), maxsize,
+            usage, bindFlags, cpuAccessFlags, miscFlags,
+            loadFlags, texture, textureView);
+        if (SUCCEEDED(hr))
+        {
+            SetDebugTextureInfo(fileName, texture, textureView);
+        }
+        return hr;
     }
 
     auto pWIC = GetWIC();

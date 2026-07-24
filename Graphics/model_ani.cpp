@@ -2,6 +2,7 @@
 #include "direct3d.h"
 #include "texture.h"
 #include "shader_3d_ani.h"
+#include "model_asset_io.h"
 #include "WICTextureLoader11.h"
 #include <iostream>
 #include <set>
@@ -51,7 +52,7 @@ MODEL_ANI* ModelAni_Load(const char* FileName)
 	MODEL_ANI* model = new MODEL_ANI;
 
 	unsigned int flags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs | aiProcess_JoinIdenticalVertices | aiProcess_LimitBoneWeights | aiProcess_ConvertToLeftHanded;
-	model->AiScene = aiImportFile(FileName, flags);
+	model->AiScene = ModelAssetIo::ImportScene(FileName, flags);
 
 	if (!model->AiScene)
 	{
@@ -74,7 +75,7 @@ MODEL_ANI* ModelAni_Load(const char* FileName)
 		aiTexture* aitexture = model->AiScene->mTextures[i];
 		ID3D11ShaderResourceView* texture = nullptr;
 		ID3D11Resource* resource = nullptr;
-		CreateWICTextureFromMemory(Direct3D_GetDevice(), Direct3D_GetDeviceContext(), (const uint8_t*)aitexture->pcData, aitexture->mWidth, &resource, &texture);
+		ModelAssetIo::CreateEmbeddedTexture(Direct3D_GetDevice(), Direct3D_GetDeviceContext(), aitexture, &resource, &texture);
 		if(texture) {
 			resource->Release();
 			model->Textures[aitexture->mFilename.data] = texture;

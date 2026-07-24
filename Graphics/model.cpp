@@ -7,6 +7,7 @@
 #include "shader_3d.h"
 #include "shader_3d_unlit.h"
 using namespace DirectX;
+#include "model_asset_io.h"
 #include "WICTextureLoader11.h"
 
 
@@ -44,7 +45,7 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender)
 
 	// aiProcess_GenBoundingBoxes is 0x80000000, so the OR'd flags are a negative
 	// int; the cast avoids C4245.
-	model->AiScene = aiImportFile(FileName, static_cast<unsigned int>(aiProcessPreset_TargetRealtime_MaxQuality | aiProcess_ConvertToLeftHanded | aiProcess_GenBoundingBoxes));
+	model->AiScene = ModelAssetIo::ImportScene(FileName, static_cast<unsigned int>(aiProcessPreset_TargetRealtime_MaxQuality | aiProcess_ConvertToLeftHanded | aiProcess_GenBoundingBoxes));
 	assert(model->AiScene);
 
 	model->VertexBuffer = new ID3D11Buffer * [model->AiScene->mNumMeshes];
@@ -138,11 +139,10 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender)
 		ID3D11ShaderResourceView* texture;
 		ID3D11Resource* resource;
 
-		CreateWICTextureFromMemory(
+		ModelAssetIo::CreateEmbeddedTexture(
 			Direct3D_GetDevice(),
 			Direct3D_GetDeviceContext(),
-			(const uint8_t*)aitexture->pcData,
-			(size_t)aitexture->mWidth,
+			aitexture,
 			&resource,
 			&texture);
 
