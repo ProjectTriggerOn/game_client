@@ -15,10 +15,9 @@ public:
     void Initialize(INetwork* pNetwork);
     void Finalize();
 
-    //-------------------------------------------------------------------------
-    // Called every render frame - samples input and sends InputCmd
-    //-------------------------------------------------------------------------
-    void Update();
+    // Every render frame. Samples every frame but sends at a fixed rate so a
+    // high-fps client can't flood the server. deltaTime in seconds.
+    void Update(double deltaTime);
 
     // This frame's command, for client-side prediction.
     const InputCmd& GetLastInputCmd() const { return m_LastCmd; }
@@ -47,7 +46,10 @@ private:
     float m_Yaw;                // radians
     float m_Pitch;              // radians
     uint32_t m_Buttons;         // InputButtons
-    
+
+    double m_SendAccumulator;   // seconds toward the next send
+    uint32_t m_PendingEdges;    // one-shot edges since the last send, so throttling can't drop one
+
     bool m_JumpPending;         // held until the server has processed the jump
 
     InputCmd m_LastCmd;         // built every frame, not only on send frames

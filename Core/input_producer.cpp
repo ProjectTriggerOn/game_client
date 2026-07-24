@@ -11,6 +11,15 @@
 
 InputProducer* g_pInputProducer = nullptr;
 
+// Must stay at or above the 32 Hz server tick, which consumes one input per
+// tick. 60 Hz leaves about 2x margin.
+static constexpr double SEND_RATE_HZ  = 60.0;
+static constexpr double SEND_INTERVAL = 1.0 / SEND_RATE_HZ;
+
+// Single-frame edges, OR-ed together between sends so none is dropped. Held
+// buttons and the sticky JUMP just use the latest frame.
+static constexpr uint32_t EDGE_BUTTONS = InputButtons::RELOAD | InputButtons::INSPECT;
+
 InputProducer::InputProducer()
     : m_pNetwork(nullptr)
     , m_TargetTick(0)
@@ -19,6 +28,8 @@ InputProducer::InputProducer()
     , m_Yaw(0.0f)
     , m_Pitch(0.0f)
     , m_Buttons(InputButtons::NONE)
+    , m_SendAccumulator(0.0)
+    , m_PendingEdges(0)
     , m_JumpPending(false)
     , m_LastCmd{}
 {
@@ -33,6 +44,8 @@ void InputProducer::Initialize(INetwork* pNetwork)
     m_Yaw = 0.0f;
     m_Pitch = 0.0f;
     m_Buttons = InputButtons::NONE;
+    m_SendAccumulator = 0.0;
+    m_PendingEdges = 0;
     m_JumpPending = false;
     m_LastCmd = {};
     m_LastServerState = {};
@@ -44,27 +57,38 @@ void InputProducer::Finalize()
     m_pNetwork = nullptr;
 }
 
-void InputProducer::Update()
+void InputProducer::Update(double deltaTime)
 {
     if (!m_pNetwork) return;
 
-    // 1. Sample current input
+    // Every frame, so prediction (on its own 32 Hz tick) always sees fresh
+    // input and triggers on non-send frames aren't missed.
     SampleInput();
-
-    // 2. Build command
     m_LastCmd = BuildInputCmd();
 
-    // 3. Send to server
-    m_pNetwork->SendInputCmd(m_LastCmd);
+    m_PendingEdges |= (m_LastCmd.buttons & EDGE_BUTTONS);
+
+    m_SendAccumulator += deltaTime;
+    if (m_SendAccumulator < SEND_INTERVAL)
+        return;
+    // Keep the remainder for a steady cadence, but drop the backlog after a
+    // hitch so there is never more than one send per frame.
+    m_SendAccumulator = (m_SendAccumulator > SEND_INTERVAL * 2.0)
+        ? 0.0 : (m_SendAccumulator - SEND_INTERVAL);
+
+    InputCmd cmd = m_LastCmd;
+    cmd.buttons = (cmd.buttons & ~EDGE_BUTTONS) | m_PendingEdges;
+    m_PendingEdges = 0;
+    m_pNetwork->SendInputCmd(cmd);
 
     // Jump trace: SPACE_TRIG -> SENT (one or more) -> CONSUMED_BY_SERVER ->
     // LOCAL_PREDICT_JUMP.
     if (DebugLog_IsEnabled() && DebugLog_LogJumpEvents() &&
-        (m_LastCmd.buttons & InputButtons::JUMP))
+        (cmd.buttons & InputButtons::JUMP))
     {
         DebugLog_Printf("JUMP",
             "SENT targetTick=%u cmdTick=%u buttons=0x%02X JumpPending=%d",
-            m_TargetTick, m_LastCmd.tickId, m_LastCmd.buttons, (int)m_JumpPending);
+            m_TargetTick, cmd.tickId, cmd.buttons, (int)m_JumpPending);
     }
 
     // Clear the sticky jump only once the server shows us airborne, so frame
