@@ -61,6 +61,11 @@ void ShowPageDeferred(const char* name);
 // from a JS callback (it evaluates script synchronously).
 void SetCurtain(bool visible);
 
+#if defined(_DEBUG)
+// Main loop only, never from a JS callback.
+void SetFloodPanelVisible(bool visible);
+#endif
+
 // Hot reload, called by UI::HotReload::Poll on the main thread. These live here
 // so the hot-reload module stays free of Ultralight headers.
 

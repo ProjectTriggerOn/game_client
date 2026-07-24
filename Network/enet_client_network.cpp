@@ -227,6 +227,87 @@ uint32_t ENetClientNetwork::GetPacketLoss() const
     return 0;
 }
 
+#if defined(_DEBUG)
+void ENetClientNetwork::SetFloodDebug(bool active, int ratePerSec, int mode)
+{
+    m_FloodActive = active;
+    m_FloodRatePerSec = (ratePerSec < 0) ? 0 : ratePerSec;
+    m_FloodMode = (mode >= 0 && mode <= 2) ? static_cast<FloodMode>(mode) : FloodMode::Valid;
+    if (!active)
+    {
+        m_FloodSendAccumulator = 0.0;
+        m_FloodSendRate = 0.0;
+    }
+}
+
+void ENetClientNetwork::DriveFloodDebug(double deltaTime)
+{
+    // ~1 s readout window: actual send rate and this client's snapshot interval.
+    m_FloodStatTimer += deltaTime;
+    if (m_FloodStatTimer >= 1.0)
+    {
+        m_FloodSendRate = m_FloodSentThisWindow / m_FloodStatTimer;
+        uint32_t snaps = m_TotalSnapshotsReceived - m_FloodSnapAtWindowStart;
+        m_FloodSnapIntervalMs = (snaps > 0) ? (m_FloodStatTimer * 1000.0 / snaps) : 0.0;
+        m_FloodStatTimer = 0.0;
+        m_FloodSentThisWindow = 0;
+        m_FloodSnapAtWindowStart = m_TotalSnapshotsReceived;
+    }
+
+    if (!m_FloodActive || !m_pServerPeer || !m_IsConnected) return;
+
+    // Capped per frame so one long frame can't emit a giant burst.
+    m_FloodSendAccumulator += deltaTime * m_FloodRatePerSec;
+    int toSend = static_cast<int>(m_FloodSendAccumulator);
+    m_FloodSendAccumulator -= toSend;
+    const int MAX_PER_FRAME = 8192;
+    if (toSend > MAX_PER_FRAME) { toSend = MAX_PER_FRAME; m_FloodSendAccumulator = 0.0; }
+
+    for (int i = 0; i < toSend; ++i)
+    {
+        ENetPacket* packet = nullptr;
+        switch (m_FloodMode)
+        {
+        case FloodMode::Valid:
+        {
+            // A valid zeroed INPUT_CMD (passes the server's NaN gate and reaches
+            // its input queue), unsequenced like the real client, to exercise
+            // the server's token bucket.
+            uint8_t buf[1 + sizeof(InputCmd)];
+            buf[0] = static_cast<uint8_t>(PacketType::INPUT_CMD);
+            InputCmd cmd{};
+            std::memcpy(buf + 1, &cmd, sizeof(InputCmd));
+            packet = enet_packet_create(buf, sizeof(buf), ENET_PACKET_FLAG_UNSEQUENCED);
+            break;
+        }
+        case FloodMode::Junk:
+        {
+            // Wrong length and unknown type: the server's junk-packet path.
+            uint8_t buf[5] = { 0xEE, 1, 2, 3, 4 };
+            packet = enet_packet_create(buf, sizeof(buf), ENET_PACKET_FLAG_UNSEQUENCED);
+            break;
+        }
+        case FloodMode::Oversized:
+        {
+            // >1024 bytes, unreliable (sequenced) so ENet fragments it: exercises
+            // the server's maximumPacketSize reassembly cap without a reliable
+            // retransmit backlog. Use a modest rate for this mode.
+            uint8_t buf[1500];
+            std::memset(buf, 0xAB, sizeof(buf));
+            buf[0] = static_cast<uint8_t>(PacketType::INPUT_CMD);
+            packet = enet_packet_create(buf, sizeof(buf), 0);
+            break;
+        }
+        }
+        if (packet)
+        {
+            enet_peer_send(m_pServerPeer, 0, packet);
+            m_FloodSentThisWindow++;
+        }
+    }
+}
+#endif // _DEBUG
+
 // Server-side half of INetwork: no-ops on the client.
 bool ENetClientNetwork::ReceiveInputCmd(InputCmd&) { return false; }
 size_t ENetClientNetwork::GetInputQueueSize() const { return 0; }
