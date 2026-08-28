@@ -49,6 +49,13 @@ void PushMatchResult(const char* json);
 // these settings?" dialog; 0 hides it.
 void PushDisplayRevertTick(int secondsLeft);
 
+// PushEditorLayout takes CLIENT pixels; ui_manager converts to CSS px with the
+// live device scale (the page must never divide itself) and re-pushes on
+// Resize and hot reload.
+void PushEditorLayout(int topHClientPx, int rightWClientPx);
+void PushEditorSelection(const char* json);
+void PushEditorStatus(const char* json);
+
 // Page switch helper: calls Router.show('<name>'). UIPolicy_Apply drives this
 // for state-derived pages; the ui_test sandbox uses it directly for preview.
 void ShowPage(const char* name);

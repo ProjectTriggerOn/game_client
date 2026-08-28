@@ -25,10 +25,13 @@
 #include "direct3d.h"
 #include "key_logger.h"
 #include "ms_logger.h"
+#include "ui_manager.h"
 
 #include <DirectXMath.h>
 #include <cmath>
+#include <cstdio>
 #include <memory>
+#include <string>
 #include <Windows.h>
 
 using namespace DirectX;
@@ -141,6 +144,92 @@ namespace {
         if (g_Sel.kind == SelKind::Model) return g_Sel.index < (int)g_Map.models.size();
         return g_Sel.index < (int)g_Map.colliders.size();
     }
+
+    void DoSave() {
+        const bool ok = editor::EditorMap_Save(kEditorSavePath, g_Map);
+        if (ok) {
+            // Mirror the saved map into the runtime accessor so the game's next
+            // Map_Get* call sees it. Done here, not at the F9 site, because the
+            // toolbar's SAVE button (window.editor.save) takes the same path.
+            Map_SetLoadedData(editor::EditorMap_ToMapData(g_Map));
+        }
+        OutputDebugStringA(ok ? "[EDITOR] saved resource/maps/_editor_save.map\n"
+                              : "[EDITOR] save FAILED (is resource/maps/ writable?)\n");
+    }
+
+    void DoReload() {
+        if (editor::EditorMap_Load(kEditorSavePath, g_Map)) {
+            // g_Map was replaced wholesale: buffered commands hold indices into
+            // the old vectors and g_Sel may point past the new end. Drop both.
+            g_Cmds.Clear();
+            g_Sel = Selection{};
+            // Keep the runtime cache aligned, as in DoSave.
+            Map_SetLoadedData(editor::EditorMap_ToMapData(g_Map));
+            OutputDebugStringA("[EDITOR] reloaded resource/maps/_editor_save.map\n");
+        } else {
+            OutputDebugStringA("[EDITOR] reload FAILED (save with F9 first)\n");
+        }
+    }
+
+    void DoDelete() {
+        if (!g_Sel.has || !SelectionIndexValid()) return;
+        g_Cmds.Execute(std::make_unique<editor::DeleteCommand>(g_Map, g_Sel.kind, g_Sel.index));
+        g_Sel.has = false;
+    }
+
+    // Last-published payloads. Pushing only on change keeps the editor from
+    // making a JS call every frame while nothing moves.
+    std::string g_LastSelJson, g_LastStatusJson;
+
+    const char* KindName(SelKind k) {
+        return (k == SelKind::Box) ? "box" : (k == SelKind::Model) ? "model" : "collider";
+    }
+
+    const char* ToolName(Tool t) {
+        return (t == Tool::Select) ? "select" : (t == Tool::Move) ? "move"
+             : (t == Tool::Rotate) ? "rotate" : "scale";
+    }
+
+    // rotEuler is stored in radians; the inspector speaks degrees.
+    float Deg(float rad) { return rad * (180.0f / XM_PI); }
+    float Rad(float deg) { return deg * (XM_PI / 180.0f); }
+
+    void PublishSelection() {
+        char buf[512];
+        if (!g_Sel.has || !SelectionIndexValid()) {
+            snprintf(buf, sizeof(buf), "{\"has\":false}");
+        } else if (g_Sel.kind == SelKind::Collider) {
+            const auto& c = g_Map.colliders[g_Sel.index];
+            snprintf(buf, sizeof(buf),
+                "{\"has\":true,\"kind\":\"collider\",\"index\":%d,"
+                "\"collider\":{\"isGround\":%s,\"min\":[%.4f,%.4f,%.4f],\"max\":[%.4f,%.4f,%.4f]}}",
+                g_Sel.index, c.isGround ? "true" : "false",
+                c.min.x, c.min.y, c.min.z, c.max.x, c.max.y, c.max.z);
+        } else {
+            const bool isBox = (g_Sel.kind == SelKind::Box);
+            const XMFLOAT3 p = isBox ? g_Map.boxes[g_Sel.index].pos      : g_Map.models[g_Sel.index].pos;
+            const XMFLOAT3 r = isBox ? g_Map.boxes[g_Sel.index].rotEuler : g_Map.models[g_Sel.index].rotEuler;
+            const XMFLOAT3 s = isBox ? g_Map.boxes[g_Sel.index].scale    : g_Map.models[g_Sel.index].scale;
+            snprintf(buf, sizeof(buf),
+                "{\"has\":true,\"kind\":\"%s\",\"index\":%d,"
+                "\"pos\":[%.4f,%.4f,%.4f],\"rot\":[%.2f,%.2f,%.2f],\"scale\":[%.4f,%.4f,%.4f],"
+                "\"collider\":null}",
+                KindName(g_Sel.kind), g_Sel.index,
+                p.x, p.y, p.z, Deg(r.x), Deg(r.y), Deg(r.z), s.x, s.y, s.z);
+        }
+        if (g_LastSelJson != buf) { g_LastSelJson = buf; UI::PushEditorSelection(buf); }
+    }
+
+    void PublishStatus() {
+        char buf[256];
+        snprintf(buf, sizeof(buf),
+            "{\"tool\":\"%s\",\"snap\":%s,\"boxes\":%d,\"models\":%d,\"colliders\":%d,"
+            "\"canUndo\":%s,\"canRedo\":%s}",
+            ToolName(g_Tool), g_SnapOn ? "true" : "false",
+            (int)g_Map.boxes.size(), (int)g_Map.models.size(), (int)g_Map.colliders.size(),
+            g_Cmds.CanUndo() ? "true" : "false", g_Cmds.CanRedo() ? "true" : "false");
+        if (g_LastStatusJson != buf) { g_LastStatusJson = buf; UI::PushEditorStatus(buf); }
+    }
 }
 
 void SceneEditor_Initialize()
@@ -171,6 +260,10 @@ void SceneEditor_Initialize()
     // selection would hold indices into the old map.
     g_Cmds.Clear();
     g_Sel = Selection{};
+
+    UI::PushEditorLayout(EditorInput_Layout().topH, EditorInput_Layout().rightW);
+    g_LastSelJson.clear();
+    g_LastStatusJson.clear();   // force a fresh publish on the first Update
 }
 
 void SceneEditor_Finalize()
@@ -360,10 +453,7 @@ void SceneEditor_Update([[maybe_unused]] double elapsed_time)
     // shifted or removed element.
     const bool ctrl = KeyLogger_IsPressed(KK_LEFTCONTROL);
     const bool keys = EditorInput_ViewportOwnsKeys();
-    if (keys && KeyLogger_IsTrigger(KK_DELETE) && g_Sel.has) {
-        g_Cmds.Execute(std::make_unique<editor::DeleteCommand>(g_Map, g_Sel.kind, g_Sel.index));
-        g_Sel.has = false;
-    }
+    if (keys && KeyLogger_IsTrigger(KK_DELETE) && g_Sel.has) DoDelete();
     if (keys && ctrl && KeyLogger_IsTrigger(KK_Z)) { g_Cmds.Undo(); g_Sel.has = false; }
     if (keys && ctrl && KeyLogger_IsTrigger(KK_Y)) { g_Cmds.Redo(); g_Sel.has = false; }
 
@@ -378,33 +468,11 @@ void SceneEditor_Update([[maybe_unused]] double elapsed_time)
     }
     if (keys && KeyLogger_IsTrigger(KK_A)) { DirectX::XMFLOAT3 mn, mx2; MapWorldBounds(mn, mx2); EditorCamera_FrameBounds(mn, mx2); }
 
-    if (keys && KeyLogger_IsTrigger(KK_F9)) {
-        bool ok = editor::EditorMap_Save(kEditorSavePath, g_Map);
-        if (ok) {
-            // Mirror the fresh map into the runtime accessor so the game's
-            // next Map_Get* call (and any future play-test in the same
-            // session) sees exactly what we just saved.
-            Map_SetLoadedData(editor::EditorMap_ToMapData(g_Map));
-        }
-        OutputDebugStringA(ok ? "[EDITOR] saved resource/maps/_editor_save.map\n"
-                              : "[EDITOR] save FAILED (is resource/maps/ writable?)\n");
-    }
-    if (keys && KeyLogger_IsTrigger(KK_F10)) {
-        if (editor::EditorMap_Load(kEditorSavePath, g_Map)) {
-            // g_Map was replaced wholesale: any buffered command holds indices
-            // into the old (differently-sized) vectors, and g_Sel may point past
-            // the new end. Both are stale now — undo/redo or Delete against them
-            // would insert/erase/read out of bounds. Drop both.
-            g_Cmds.Clear();
-            g_Sel = Selection{};
-            // Same reasoning as F9: keep the runtime cache aligned with the
-            // editor's current copy.
-            Map_SetLoadedData(editor::EditorMap_ToMapData(g_Map));
-            OutputDebugStringA("[EDITOR] reloaded resource/maps/_editor_save.map\n");
-        } else {
-            OutputDebugStringA("[EDITOR] reload FAILED (save with F9 first)\n");
-        }
-    }
+    if (keys && KeyLogger_IsTrigger(KK_F9))  DoSave();
+    if (keys && KeyLogger_IsTrigger(KK_F10)) DoReload();
+
+    PublishSelection();
+    PublishStatus();
 }
 
 void SceneEditor_Draw()
@@ -517,6 +585,77 @@ void SceneEditor_Draw()
 
     Direct3D_SetDepthEnable(true);
     Sprite_Begin();
+}
+
+// Bridge entry points, reached from inside a JS callback (UI::Render). They
+// only touch editor state.
+
+void SceneEditor_SetTool(int tool)
+{
+    if (g_Dragging) return;                       // same rule as the Q/W/E/R hotkeys
+    switch (tool) {
+    case 1:  g_Tool = Tool::Move;   break;
+    case 2:  g_Tool = Tool::Rotate; break;
+    case 3:  g_Tool = Tool::Scale;  break;
+    default: g_Tool = Tool::Select; break;
+    }
+}
+
+void SceneEditor_SetSnap(bool on) { g_SnapOn = on; }
+
+void SceneEditor_Undo() { if (g_Dragging) return; g_Cmds.Undo(); g_Sel.has = false; }
+void SceneEditor_Redo() { if (g_Dragging) return; g_Cmds.Redo(); g_Sel.has = false; }
+void SceneEditor_DeleteSelection() { if (g_Dragging) return; DoDelete(); }
+void SceneEditor_Save()   { DoSave(); }
+void SceneEditor_Reload() { if (g_Dragging) return; DoReload(); }
+
+void SceneEditor_SetTransform(const char* field, float x, float y, float z)
+{
+    if (!field || g_Dragging) return;             // never accept a typed edit mid-drag
+    if (!g_Sel.has || !SelectionIndexValid()) return;
+
+    const std::string f = field;
+    const XMFLOAT3 v { x, y, z };
+
+    if (f == "pos") {
+        // MoveCommand tracks the min corner for colliders; SelectionMovePos()
+        // already returns the right value per kind.
+        g_Cmds.Execute(std::make_unique<editor::MoveCommand>(
+            g_Map, g_Sel.kind, g_Sel.index, SelectionMovePos(), v));
+    }
+    else if (f == "rot") {
+        if (g_Sel.kind == SelKind::Collider) return;      // AABBs do not rotate
+        const XMFLOAT3 before = (g_Sel.kind == SelKind::Box)
+            ? g_Map.boxes[g_Sel.index].rotEuler : g_Map.models[g_Sel.index].rotEuler;
+        const XMFLOAT3 after { Rad(x), Rad(y), Rad(z) };  // page sends degrees
+        g_Cmds.Execute(std::make_unique<editor::RotateCommand>(
+            g_Map, g_Sel.index, g_Sel.kind, before, after));
+    }
+    else if (f == "scale") {
+        if (g_Sel.kind == SelKind::Collider) return;      // colliders scale via cmin/cmax
+        const XMFLOAT3 before = (g_Sel.kind == SelKind::Box)
+            ? g_Map.boxes[g_Sel.index].scale : g_Map.models[g_Sel.index].scale;
+        g_Cmds.Execute(std::make_unique<editor::ScaleCommand>(
+            g_Map, g_Sel.kind, g_Sel.index, before, XMFLOAT3{0,0,0}, v, XMFLOAT3{0,0,0}));
+    }
+    else if (f == "cmin" || f == "cmax") {
+        if (g_Sel.kind != SelKind::Collider) return;
+        const auto& c = g_Map.colliders[g_Sel.index];
+        const XMFLOAT3 beforeMin = c.min, beforeMax = c.max;
+        const XMFLOAT3 afterMin = (f == "cmin") ? v : beforeMin;
+        const XMFLOAT3 afterMax = (f == "cmax") ? v : beforeMax;
+        g_Cmds.Execute(std::make_unique<editor::ScaleCommand>(
+            g_Map, g_Sel.kind, g_Sel.index, beforeMin, beforeMax, afterMin, afterMax));
+    }
+}
+
+void SceneEditor_SetColliderGround(bool isGround)
+{
+    if (g_Dragging) return;
+    if (!g_Sel.has || !SelectionIndexValid()) return;
+    if (g_Sel.kind != SelKind::Collider) return;
+    // Not undoable: there is no command type for a bool field yet.
+    g_Map.colliders[g_Sel.index].isGround = isGround;
 }
 
 #endif // EDITOR_ENABLED
