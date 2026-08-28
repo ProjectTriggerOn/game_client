@@ -389,3 +389,6 @@ resource/maps/_editor_*.map
 !ThirdParty/ultralight/bin/
 !ThirdParty/ultralight/bin/*.dll
 *.pak
+
+# Worktrees
+.worktrees/
