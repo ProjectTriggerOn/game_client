@@ -613,6 +613,10 @@ void SceneEditor_SetTransform(const char* field, float x, float y, float z)
 {
     if (!field || g_Dragging) return;             // never accept a typed edit mid-drag
     if (!g_Sel.has || !SelectionIndexValid()) return;
+    // A non-numeric JS value arrives as NaN (JSValueToFloat's ToNumber). Stored in
+    // g_Map it would print as "nan" in every later PublishSelection, breaking the
+    // page's JSON.parse for good.
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return;
 
     const std::string f = field;
     const XMFLOAT3 v { x, y, z };
