@@ -45,6 +45,8 @@ void MockServer::Initialize(INetwork* pNetwork, CollisionWorld* pCollisionWorld)
 
     m_FireTimer = 0.0;
     m_FireCounter = 0;
+    m_LastShotResult = LastShotResult::MISS;
+    m_LastShotSeqMod = 0;
 
     // ResetSession routes through here, so this also starts each new round.
     m_MatchState = MatchState::PLAYING;
@@ -709,10 +711,24 @@ void MockServer::ProcessFiring()
 
     if (hitBot >= 0)
     {
+        // Hitmarker: kill if the target can't survive RED_DAMAGE (DamageBot
+        // kills when health <= dmg).
+        m_LastShotResult = (m_Bots[hitBot].state.health > RED_DAMAGE)
+            ? LastShotResult::HIT_PLAYER
+            : LastShotResult::HIT_KILL;
         DamageBot(hitBot, RED_DAMAGE, /*killerId=*/0);  // local player = id 0
         // Hit marker for local player (carries the bot id it struck)
         m_PlayerState.hitByPlayerId = static_cast<uint8_t>(hitBot + 1);
     }
+
+    // Record the shot result for the local player's snapshot (hitmarker,
+    // client side) — mirrors GameServer::ProcessFiring's tail. HIT_PLAYER /
+    // HIT_KILL were already written in the hit branch above; here we only
+    // stamp MISS on a clean whiff, so the kill marker is never clobbered.
+    // seqMod dedups the cross-tick persistent result on the client.
+    if (hitBot < 0)
+        m_LastShotResult = LastShotResult::MISS;
+    m_LastShotSeqMod = static_cast<uint8_t>(m_FireCounter & 0xFFu);
 }
 
 // Bot motion: a sinusoid along X around a fixed base. RespawnBot uses PACE_W to
@@ -1016,6 +1032,9 @@ void MockServer::UpdatePlayerRespawn()
     m_ReloadTimer = 0.0;
     m_FireTimer = 0.0;
     m_PrevButtons = 0;  // reset edge detection across respawn
+    // No stale hitmarker after revival.
+    m_LastShotResult = LastShotResult::MISS;
+    m_LastShotSeqMod = 0;
 }
 
 // Mirrors GameServer::GetRewoundPosition. History for tick N is written at the
@@ -1088,6 +1107,9 @@ void MockServer::BroadcastSnapshot()
     snapshot.localPlayer = m_PlayerState;
     snapshot.localPlayerId = 0;
     snapshot.localPlayerTeam = LOCAL_PLAYER_TEAM;
+    // The recipient's own latest shot, for the hitmarker.
+    snapshot.lastShotResult = m_LastShotResult;
+    snapshot.lastShotSeqMod = m_LastShotSeqMod;
 
     snapshot.matchState         = m_MatchState;
     snapshot.winningTeam        = m_WinningTeam;

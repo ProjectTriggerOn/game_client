@@ -129,6 +129,11 @@ private:
     uint16_t m_FireCounter = 0;
     double   m_PlayerRespawnTimer = 0.0;  // counts down while the player IS_DEAD
 
+    // Snapshot.lastShot* (hitmarker), held until the next shot; the client
+    // dedups by seqMod.
+    uint8_t m_LastShotResult = LastShotResult::MISS;
+    uint8_t m_LastShotSeqMod = 0;
+
     // Match and scoring state, broadcast in every snapshot.
     uint8_t  m_MatchState = MatchState::PLAYING;
     uint16_t m_RedScore = 0;

@@ -132,11 +132,11 @@ private:
 	double m_WeaponRPM;
 	double m_FireTimer;
 	int m_FireCounter;
-	// Hitmarker: latched from the snapshot's lastShot* pair,
-	// matched against our fireCounter low byte so stale snapshots don't
-	// re-trigger. Alpha decays at frame rate; kill variant recolors.
+	// Hitmarker, latched from the snapshot's lastShot* pair (see ApplyLastShot).
+	// Alpha decays at frame rate; the kill variant recolors.
 	float m_HitmarkerAlpha = 0.0f;   // 1..0 over HITMARKER_LIFE
 	bool  m_HitmarkerKill  = false;
+	uint8_t m_LastLatchedShotSeq = 0xFF;   // dedup: seqMod of the last latched shot
 	// Recoil: client-side prediction, advanced on ConsumeRound,
 	// decayed per frame via PlayerCamFps_DecayPunch, reconciled against the
 	// snapshot in ApplyServerCorrection. punch NEVER touches camera yaw/pitch.
