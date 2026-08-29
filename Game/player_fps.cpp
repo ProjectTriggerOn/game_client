@@ -266,6 +266,9 @@ void PlayerFps::Update(double elapsed_time)
 	     ws != WeaponState::ADS && ws != WeaponState::ADS_FIRING) ||
 	    (isRightTrigger && isReloading))
 	{
+		// Still true while ADS_IN plays out (the button is held), so play the sound
+		// only on the actual state change. 2D like every local-player sound.
+		if (ws != WeaponState::ADS_IN) Audio_PlayOneShot(SoundId::AdsIn);
 		m_StateMachine->SetWeaponState(WeaponState::ADS_IN);
 	}
 
@@ -274,7 +277,9 @@ void PlayerFps::Update(double elapsed_time)
 		 m_StateMachine->GetWeaponState() == WeaponState::ADS_IN ||
 		 m_StateMachine->GetWeaponState() == WeaponState::ADS_FIRING))
 	{
-		// Exit ADS — transition fire (additive) will keep firing if left is held
+		// Transition fire keeps firing if left is held. No edge guard needed: the
+		// transition leaves all three states, so this can't re-enter from ADS_OUT.
+		Audio_PlayOneShot(SoundId::AdsOut);
 		m_StateMachine->SetWeaponState(WeaponState::ADS_OUT);
 	}
 

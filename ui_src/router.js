@@ -87,6 +87,14 @@
 
     window.Router = Router;
 
+    // Menu click sound, from one capture-phase listener for the whole SPA:
+    // some buttons (title -> SETTINGS, settings BACK) navigate purely in JS and
+    // never reach a C++ verb. uiClick is optional so the browser harness and
+    // the window before the bridge is bound no-op.
+    document.addEventListener('click', (e) => {
+        if (e.target?.closest?.('button')) window.game?.uiClick?.();
+    }, true);
+
     // Loading curtain: a top-most overlay outside the Router pages, so it stays
     // up across the page/scene switch underneath. C++ toggles it
     // (UI::SetCurtain) to mask the scene-transition hitch; the fade is CSS

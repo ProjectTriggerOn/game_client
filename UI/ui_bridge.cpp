@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "game.h"
 #include "display_manager.h"
+#include "audio.h"
 
 #include <Ultralight/View.h>
 #include <AppCore/JSHelpers.h>
@@ -258,6 +259,12 @@ void Register(ultralight::View* view) {
     // current state; UIPolicy's trackers survive a reload and would not re-push.
     game["getBootPage"] = (JSCallbackWithRetval)[](const JSObject&, const JSArgs&) -> JSValue {
         return JSValue(UIPolicy_DerivePage());
+    };
+
+    // Called from router.js's delegated button listener, so JS-only navigations
+    // click too.
+    game["uiClick"] = (JSCallback)[](const JSObject&, const JSArgs&) {
+        Audio_PlayOneShot(SoundId::UiClick);
     };
 
     game["log"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
