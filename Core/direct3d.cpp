@@ -17,6 +17,7 @@ static bool g_AllowTearing   = false;  // true only when the OS/driver supports 
 static ID3D11BlendState* g_pBlendStateMultiply = nullptr;
 static ID3D11DepthStencilState* g_pDepthStencilStateDepthDisable = nullptr;
 static ID3D11DepthStencilState* g_pDepthStencilStateDepthEnable = nullptr;
+static ID3D11DepthStencilState* g_pDepthStencilStateDepthNoWrite = nullptr;
 static ID3D11RasterizerState* g_pRasterizerStateCullBack = nullptr;
 static ID3D11RasterizerState* g_pRasterizerStateCullNone = nullptr;
 
@@ -137,6 +138,11 @@ bool Direct3D_Initialize(HWND hWnd)
 	dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
 	g_pDevice->CreateDepthStencilState(&dsd, &g_pDepthStencilStateDepthEnable);
 
+	// Test on, write off: decals and particles are occluded without writing depth.
+	dsd.DepthEnable = TRUE;
+	dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+	g_pDevice->CreateDepthStencilState(&dsd, &g_pDepthStencilStateDepthNoWrite);
+
 	Direct3D_SetDepthEnable(true);
 
 	D3D11_RASTERIZER_DESC rd = {};
@@ -158,6 +164,7 @@ void Direct3D_Finalize()
 {
 	SAFE_RELEASE(g_pDepthStencilStateDepthDisable)
 	SAFE_RELEASE(g_pDepthStencilStateDepthEnable)
+	SAFE_RELEASE(g_pDepthStencilStateDepthNoWrite)
 	SAFE_RELEASE(g_pBlendStateMultiply)
 	SAFE_RELEASE(g_pRasterizerStateCullBack)
 	SAFE_RELEASE(g_pRasterizerStateCullNone)
@@ -267,6 +274,15 @@ void Direct3D_SetDepthEnable(bool enable)
 	{
 		g_pDeviceContext->OMSetDepthStencilState(g_pDepthStencilStateDepthDisable, NULL);
 	}
+}
+
+// Depth test stays on; only depth writes toggle.
+void Direct3D_SetDepthWriteEnable(bool enable)
+{
+	if (enable)
+		g_pDeviceContext->OMSetDepthStencilState(g_pDepthStencilStateDepthEnable, NULL);
+	else
+		g_pDeviceContext->OMSetDepthStencilState(g_pDepthStencilStateDepthNoWrite, NULL);
 }
 
 void Direct3D_SetCullMode(D3D11_CULL_MODE mode)
