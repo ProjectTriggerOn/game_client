@@ -173,6 +173,11 @@ void PlayerFps::Update(double elapsed_time)
 	// Recoil punch decay at frame rate (fps-independent exponential).
 	PlayerCamFps_DecayPunch(frameDt);
 
+	// Hitmarker fade (~100ms linear).
+	constexpr float HITMARKER_LIFE = 0.1f;
+	if (m_HitmarkerAlpha > 0.0f)
+		m_HitmarkerAlpha = std::fmax(0.0f, m_HitmarkerAlpha - frameDt / HITMARKER_LIFE);
+
 	// Decay the correction render offset toward zero (~100ms), at frame rate.
 	constexpr float OFFSET_DECAY_RATE = 20.0f;  // Faster decay = less visible correction
 	float decayFactor = 1.0f - OFFSET_DECAY_RATE * frameDt;
@@ -825,6 +830,31 @@ void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 	{
 		m_Ammo = serverState.ammo;
 		m_AmmoReserve = serverState.ammoReserve;
+	}
+}
+
+//=============================================================================
+// ApplyLastShot — hitmarker latch.
+//
+// The snapshot carries the result of this player's LATEST resolved shot with
+// its fireCounter low byte; require both so a backlog snapshot of older shots
+// can't fire the marker for a shot we already know missed.
+//=============================================================================
+void PlayerFps::ApplyLastShot(const Snapshot& snap)
+{
+	// ---- Hitmarker latch --------------------------------------
+	// The snapshot carries the result of this player's LATEST resolved shot
+	// with its fireCounter low byte; require both so a backlog snapshot of
+	// older shots can't fire the marker for a shot we already know missed.
+	{
+		const uint8_t seqMod = static_cast<uint8_t>(m_FireCounter & 0xFFu);
+		if (snap.lastShotResult != LastShotResult::MISS &&
+		    snap.lastShotSeqMod == seqMod)
+		{
+			m_HitmarkerKill  = (snap.lastShotResult ==
+			                    LastShotResult::HIT_KILL);
+			m_HitmarkerAlpha = 1.0f;
+		}
 	}
 }
 
