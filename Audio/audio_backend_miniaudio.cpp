@@ -291,6 +291,16 @@ bool Initialize()
     }
     g_EngineInited = true;
 
+    // The game is left-handed (XMMatrix*LH), but miniaudio listeners default to
+    // right-handed, which swaps left and right in panning. There is no setter in
+    // this version, so write the field directly, before any voice starts so the
+    // device thread never sees it change. The per-sound spatializer's handedness
+    // only affects cone attenuation, and no catalog entry uses cones; revisit if
+    // that changes.
+    for (ma_uint32 i = 0; i < g_Engine.listenerCount; ++i) {
+        g_Engine.listeners[i].config.handedness = ma_handedness_left;
+    }
+
     for (size_t i = 0; i < (size_t)AudioBus::Count; ++i) {
         if ((AudioBus)i == AudioBus::Master) continue;
         if (ma_sound_group_init(&g_Engine, 0, nullptr, &g_Groups[i]) != MA_SUCCESS) {
