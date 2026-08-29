@@ -46,9 +46,9 @@
   <PropertyGroup Label="UserMacros" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(IntDir);.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;./Audio;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level4</WarningLevel>
-      <AdditionalOptions>/external:I./ThirdParty/ultralight/include %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/external:I./ThirdParty/ultralight/include /external:I./ThirdParty/miniaudio %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_WINDOWS;NOMINMAX;EDITOR_ENABLED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -104,9 +104,9 @@ exit /b 0
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(IntDir);.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;./Audio;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level4</WarningLevel>
-      <AdditionalOptions>/external:I./ThirdParty/ultralight/include %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/external:I./ThirdParty/ultralight/include /external:I./ThirdParty/miniaudio %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -240,6 +240,7 @@ exit /b 0
     <ClCompile Include="UI\ui_input_queue.cpp" />
     <ClCompile Include="UI\ui_bridge.cpp" />
     <ClCompile Include="UI\ui_hot_reload.cpp" />
+    <ClCompile Include="Audio\miniaudio_impl.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Audio\audio_asset_io.h" />
