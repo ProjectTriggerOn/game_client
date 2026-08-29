@@ -157,7 +157,15 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 	Shader_3DUnlit_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
-	Light_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
+	// Without its cbuffers every lit shader samples zero-filled memory, so this
+	// failure stops boot.
+	if (!Light_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext())) {
+		MessageBox(hWnd,
+			"Lighting subsystem failed to initialize (one of the PS cbuffers could not be created).",
+			"TriggerOn: Light_Initialize failed",
+			MB_OK | MB_ICONERROR);
+		return -1;
+	}
 
 	Sampler_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
