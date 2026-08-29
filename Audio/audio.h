@@ -64,3 +64,6 @@ void        Audio_SetBusVolume (AudioBus bus, float linear01);
 // False in silent-degraded mode (no device, empty catalog). Callers need not
 // check, since every Audio_* call is then a no-op; the debug panel reports it.
 bool Audio_IsAvailable();
+
+// Debug readout: voices allocated across all pools.
+int Audio_ActiveVoiceCount();
