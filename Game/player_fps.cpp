@@ -148,9 +148,12 @@ void PlayerFps::ConsumeRound()
 	Audio_PlayOneShot(SoundId::WeaponFire);
 
 	if (m_Ammo == 0 && m_AmmoReserve > 0)
+	{
 		m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
-	else if (m_Ammo == 0)
-		Audio_PlayOneShot(SoundId::WeaponFireEmpty);
+		// The auto-reload starts now, so its "empty" cue plays with the shot that
+		// emptied the mag, as on the manual R path.
+		Audio_PlayOneShot(SoundId::WeaponReloadEmpty);
+	}
 }
 
 void PlayerFps::Update(double elapsed_time)
@@ -305,14 +308,17 @@ void PlayerFps::Update(double elapsed_time)
 	if (isPressingLeft && m_StateMachine->GetWeaponState() == WeaponState::ADS)
 	{
 		if (m_Ammo > 0) {
-			// First shot on press
 			m_StateMachine->SetWeaponState(WeaponState::ADS_FIRING);
 			m_FireTimer = 0.0;
 			ConsumeRound();   // may immediately override *_FIRING with the empty reload
 		} else if (m_AmmoReserve > 0) {
-			// Fallback: only reachable if the mag was zeroed from outside a shot
-			// (e.g. an ammo sync), since ConsumeRound auto-reloads on the last round.
+			// Only reachable if the mag was zeroed outside a shot (e.g. an ammo
+			// sync); ConsumeRound auto-reloads on the last round.
 			m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+		} else if (MSLogger_IsTrigger(MBT_LEFT)) {
+			// Completely dry. This branch changes no state, so gate on the press
+			// edge or a held trigger would click every frame.
+			Audio_PlayOneShot(SoundId::WeaponFireEmpty);
 		}
 	}
 
@@ -343,21 +349,23 @@ void PlayerFps::Update(double elapsed_time)
 	if (isPressingLeft && m_StateMachine->GetWeaponState() == WeaponState::HIP)
 	{
 		if (m_Ammo > 0) {
-			// First shot on press
 			m_StateMachine->SetWeaponState(WeaponState::HIP_FIRING);
 			m_FireTimer = 0.0;
 			ConsumeRound();   // may immediately override *_FIRING with the empty reload
 		} else if (m_AmmoReserve > 0) {
-			// Fallback: only reachable if the mag was zeroed from outside a shot
-			// (e.g. an ammo sync), since ConsumeRound auto-reloads on the last round.
+			// Only reachable if the mag was zeroed outside a shot (e.g. an ammo
+			// sync); ConsumeRound auto-reloads on the last round.
 			m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+		} else if (MSLogger_IsTrigger(MBT_LEFT)) {
+			// Completely dry. This branch changes no state, so gate on the press
+			// edge or a held trigger would click every frame.
+			Audio_PlayOneShot(SoundId::WeaponFireEmpty);
 		}
 	}
 
 	if (m_StateMachine->GetWeaponState() == WeaponState::HIP_FIRING)
 	{
 		if (isPressingLeft) {
-			// Full-auto: accumulate timer and fire at RPM interval
 			m_FireTimer += frameDt;
 			const double fireInterval = 60.0 / m_WeaponRPM;
 			if (m_FireTimer >= fireInterval) {
@@ -365,8 +373,8 @@ void PlayerFps::Update(double elapsed_time)
 				m_Animator->SetSameAniOverlapAllow(true);
 				if (m_Ammo > 0) { ConsumeRound(); }
 				else if (m_AmmoReserve > 0) {
-					// Fallback: only reachable if the mag was zeroed from outside
-					// a shot (e.g. an ammo sync), since ConsumeRound auto-reloads.
+					// Only reachable if the mag was zeroed outside a shot (e.g. an
+					// ammo sync); ConsumeRound auto-reloads on the last round.
 					m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 				}
 			}
