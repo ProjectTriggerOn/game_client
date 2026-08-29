@@ -23,6 +23,12 @@ void SceneEditor_DeleteSelection();
 void SceneEditor_Save();
 void SceneEditor_Reload();
 
+// Re-push selection and status next Update even if unchanged. OnDOMReady's
+// re-arm can fire before router.js has injected the editor panel markup, and
+// that push is lost; both publishers dedupe on content, so nothing resends it.
+// Call once the panel exists (editor.js PageEditor.onEnter).
+void SceneEditor_RequestRepublish();
+
 // field: "pos" | "rot" (DEGREES) | "scale" | "cmin" | "cmax".
 // Commits ONE undoable command through the same stack the gizmo uses.
 void SceneEditor_SetTransform(const char* field, float x, float y, float z);

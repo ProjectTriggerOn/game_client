@@ -662,4 +662,11 @@ void SceneEditor_SetColliderGround(bool isGround)
     g_Map.colliders[g_Sel.index].isGround = isGround;
 }
 
+void SceneEditor_RequestRepublish()
+{
+    // Makes the next PublishSelection/PublishStatus push even if the JSON is unchanged.
+    g_LastSelJson.clear();
+    g_LastStatusJson.clear();
+}
+
 #endif // EDITOR_ENABLED

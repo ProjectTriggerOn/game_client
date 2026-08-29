@@ -30,6 +30,11 @@
 #include <system_error>
 #include <cstdio>
 
+#ifdef EDITOR_ENABLED
+// Editor sources are not built in Release; unguarded calls fail the link.
+#include "editor_input.h"
+#endif
+
 namespace {
 
 ultralight::RefPtr<ultralight::Renderer> g_renderer;
@@ -86,6 +91,12 @@ public:
                     bool is_main_frame, const ultralight::String& /*url*/) override {
         if (!is_main_frame) return;
         UI::Bridge::Register(caller);
+
+#ifdef EDITOR_ENABLED
+        // Reset from C++, not JS: a stale textFocus surviving the reload would
+        // kill every editor hotkey if the page boot fails.
+        EditorInput_Reset();
+#endif
 
         // Fresh JSContext: re-send every C++-owned value the page renders.
         if (g_pendingEditor.topH || g_pendingEditor.rightW) g_pendingEditor.layoutDirty = true;

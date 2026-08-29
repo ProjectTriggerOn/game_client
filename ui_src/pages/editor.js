@@ -87,28 +87,34 @@
         let s;
         try { s = JSON.parse(json); } catch (e) { console.error('[PageEditor] bad selection', e); return; }
 
+        // Null until router.js injects this page's markup, and a C++->JS
+        // push must not throw.
         const xform  = el('ed-xform');
         const colSec = el('ed-collider');
         const nosel  = el('ed-nosel');
         const id     = el('ed-sel-id');
 
         if (!s.has) {
-            xform.hidden = true; colSec.hidden = true; nosel.hidden = false;
-            id.textContent = 'none';
+            if (xform)  xform.hidden = true;
+            if (colSec) colSec.hidden = true;
+            if (nosel)  nosel.hidden = false;
+            if (id)     id.textContent = 'none';
             return;
         }
 
-        nosel.hidden = true;
-        id.textContent = s.kind.toUpperCase() + ' #' + s.index;
+        if (nosel) nosel.hidden = true;
+        if (id)    id.textContent = s.kind.toUpperCase() + ' #' + s.index;
 
         if (s.kind === 'collider') {
-            xform.hidden = true; colSec.hidden = false;
+            if (xform)  xform.hidden = true;
+            if (colSec) colSec.hidden = false;
             fillRow('cmin', s.collider.min);
             fillRow('cmax', s.collider.max);
             const g = el('ed-isground');
-            if (document.activeElement !== g) g.checked = !!s.collider.isGround;
+            if (g && document.activeElement !== g) g.checked = !!s.collider.isGround;
         } else {
-            colSec.hidden = true; xform.hidden = false;
+            if (colSec) colSec.hidden = true;
+            if (xform)  xform.hidden = false;
             fillRow('pos',   s.pos);
             fillRow('rot',   s.rot);
             fillRow('scale', s.scale);
@@ -135,27 +141,40 @@
         if (e.target.id === 'ed-isground' && ed()) ed().setColliderGround(e.target.checked);
     });
 
-    // Enter commits immediately (blur fires `change`), Escape abandons the edit.
+    // Enter commits (blur fires `change`); Escape restores the value cached on
+    // focusin. A blanked field would stay empty, since PublishSelection dedupes
+    // on content, and would make every later edit to that row fail isFinite.
     root.addEventListener('keydown', (e) => {
         if (e.target.tagName !== 'INPUT') return;
         if (e.key === 'Enter')  { e.target.blur(); }
-        if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); }
+        if (e.key === 'Escape') { e.target.value = e.target.dataset.prev || ''; e.target.blur(); }
     });
 
-    // Focus gating: while any field has focus, C++ must ignore EVERY editor
-    // hotkey — otherwise typing 5 also drops a box (B) and Ctrl+Z undoes the map
-    // instead of the text. focusin/focusout bubble, unlike focus/blur.
+    // While a text field has focus C++ must ignore every editor hotkey, or
+    // typing into it also triggers them and Ctrl+Z undoes the map instead of the
+    // text. focusin/focusout bubble, unlike focus/blur.
+    //
+    // Gated on type === 'text' rather than tagName: WebKit focuses a checkbox
+    // (#ed-snap, #ed-isground) on click, which would disable every hotkey until
+    // the user clicked elsewhere.
     root.addEventListener('focusin',  (e) => {
-        if (e.target.tagName === 'INPUT') ed()?.setTextFocus?.(true);
+        if (e.target.type === 'text') {
+            e.target.dataset.prev = e.target.value;   // Escape restore target
+            ed()?.setTextFocus?.(true);
+        }
     });
     root.addEventListener('focusout', (e) => {
-        if (e.target.tagName === 'INPUT') ed()?.setTextFocus?.(false);
+        if (e.target.type === 'text') ed()?.setTextFocus?.(false);
     });
 
     function onEnter() {
         // Clear a focus flag stranded by a previous visit or a hot reload; a
         // stale `true` disables every editor hotkey in C++.
         ed()?.setTextFocus?.(false);
+        // The markup is injected asynchronously, after OnDOMReady has already
+        // flushed C++'s pushes into the empty page, so ask for a fresh push now
+        // that the panels exist.
+        ed()?.refresh?.();
     }
 
     function onExit() {

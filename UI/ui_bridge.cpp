@@ -115,8 +115,8 @@ int JSValueToInt(const JSValue& v) {
     return (int)((JSValue&)v).ToNumber();
 }
 
-// Same named-lvalue rule as JSValueToInt (the JSHelpers accessors are non-const;
-// casting args[i] directly trips C4238).
+#ifdef EDITOR_ENABLED
+// Guarded because only the editor bindings use them; Release would warn C4505.
 bool JSValueToBool(const JSValue& v) {
     return ((JSValue&)v).ToBoolean();
 }
@@ -124,6 +124,7 @@ bool JSValueToBool(const JSValue& v) {
 float JSValueToFloat(const JSValue& v) {
     return (float)((JSValue&)v).ToNumber();
 }
+#endif // EDITOR_ENABLED
 
 // Numbers go in as floats; Config::Set preserves integer-ness of existing keys.
 ConfigValue JSValueToConfigValue(const JSValue& v) {
@@ -318,6 +319,10 @@ void Register(ultralight::View* view) {
         if (args.empty()) return;
         EditorInput_SetPointerCapture(JSValueToBool(args[0]));
     };
+
+    // Called once the editor markup exists: router.js injects it after
+    // OnDOMReady, so earlier pushes landed in an empty page and are deduped.
+    ed["refresh"] = (JSCallback)[](const JSObject&, const JSArgs&) { SceneEditor_RequestRepublish(); };
 
     ed["setTool"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
         if (args.empty()) return;
