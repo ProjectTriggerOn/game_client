@@ -40,7 +40,9 @@
   font-family: var(--ui-font); font-size: 11px; letter-spacing: .08em;
   cursor: pointer;
 }
-.ed-btn:hover:not(:disabled) { color: var(--ui-text); border-color: var(--ui-text-dim); }
+/* :not(.active) keeps this from outranking .ed-btn.active, so hovering the
+   selected tool doesn't mute its cyan text and border. */
+.ed-btn:not(.active):hover:not(:disabled) { color: var(--ui-text); border-color: var(--ui-text-dim); }
 .ed-btn.active {
   color: var(--ui-cyan);
   border-color: var(--ui-cyan);
