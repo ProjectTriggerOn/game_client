@@ -1,0 +1,236 @@
+// Standalone unit test for audio_events.h (not in the vcxproj):
+//   cl /nologo /std:c++17 /EHsc /W4 /I . /I Audio ^
+//      Game\tests\test_audio_events.cpp Audio\audio_events.cpp ^
+//      /Fe:_test_audio_events.exe && _test_audio_events.exe
+// Run from the repo root inside a vcvars64 shell. Needs no audio device.
+#include "../../Audio/audio_events.h"
+#include <cstdio>
+#include <cstring>
+
+static int g_fail = 0;
+#define CHECK(cond, msg) do { if (!(cond)) { std::printf("FAIL: %s\n", msg); ++g_fail; } } while (0)
+
+namespace {
+
+constexpr uint8_t LOCAL_ID = 0;
+constexpr uint8_t BOT_ID   = 3;
+
+// A snapshot with one local player and one remote (BOT_ID), both alive and
+// standing still on the ground.
+Snapshot MakeSnapshot()
+{
+    Snapshot s{};
+    s.localPlayerId = LOCAL_ID;
+    s.localPlayer.health     = 100;
+    s.localPlayer.stateFlags = NetStateFlags::IS_GROUNDED;
+    s.localPlayer.hitByPlayerId = 0xFF;
+
+    s.remotePlayerCount = 1;
+    s.remotePlayers[0].playerId = BOT_ID;
+    s.remotePlayers[0].state.health     = 100;
+    s.remotePlayers[0].state.stateFlags = NetStateFlags::IS_GROUNDED;
+    s.remotePlayers[0].state.hitByPlayerId = 0xFF;
+    return s;
+}
+
+NetPlayerState& Bot(Snapshot& s) { return s.remotePlayers[0].state; }
+
+int CountOf(const AudioEvent* ev, uint8_t n, SoundId id)
+{
+    int c = 0;
+    for (uint8_t i = 0; i < n; ++i) if (ev[i].id == id) ++c;
+    return c;
+}
+
+// Feed one snapshot and return the events it produced.
+uint8_t Step(AudioEventState& st, const Snapshot& s, double dt, AudioEvent* out)
+{
+    return AudioEvents_Derive(st, s, dt, out, 32);
+}
+
+} // namespace
+
+int main()
+{
+    AudioEvent ev[32];
+
+    // --- the first snapshot must be pure priming: no edges without a previous
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Bot(s).fireCounter = 7;
+        Bot(s).stateFlags |= NetStateFlags::IS_RELOADING;
+        const uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(n == 0, "first snapshot must not emit anything (no previous state)");
+    }
+
+    // --- fireCounter +1 -> exactly one shot
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Step(st, s, 0.016, ev);
+        Bot(s).fireCounter = 1;
+        const uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::WeaponFire) == 1, "one shot per fireCounter increment");
+        CHECK(ev[0].playerId == BOT_ID, "remote shot must carry the shooter id");
+    }
+
+    // --- packet loss: a big jump is clamped, not replayed shot for shot
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Step(st, s, 0.016, ev);
+        Bot(s).fireCounter = 40;
+        const uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::WeaponFire) == AudioEventConfig::MAX_CATCHUP_SHOTS,
+              "a fireCounter jump must clamp to MAX_CATCHUP_SHOTS");
+    }
+
+    // --- uint16 wrap must not read as a 65000-shot burst
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Bot(s).fireCounter = 65535;
+        Step(st, s, 0.016, ev);
+        Bot(s).fireCounter = 1;          // wrapped: two shots fired
+        const uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::WeaponFire) == 2, "wrap-around is a small delta, not a burst");
+    }
+
+    // --- reload: rising edge only, and the empty variant is chosen correctly
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Step(st, s, 0.016, ev);
+
+        Bot(s).stateFlags |= NetStateFlags::IS_RELOADING;
+        uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::WeaponReload) == 1, "reload fires once on the rising edge");
+
+        n = Step(st, s, 0.016, ev);      // still reloading
+        CHECK(CountOf(ev, n, SoundId::WeaponReload) == 0, "held reload must not retrigger");
+
+        Bot(s).stateFlags &= ~NetStateFlags::IS_RELOADING;
+        Step(st, s, 0.016, ev);
+        Bot(s).stateFlags |= NetStateFlags::IS_RELOADING | NetStateFlags::IS_RELOAD_EMPTY;
+        n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::WeaponReloadEmpty) == 1, "IS_RELOAD_EMPTY selects the empty reload");
+        CHECK(CountOf(ev, n, SoundId::WeaponReload) == 0,      "and not the normal one");
+    }
+
+    // --- jump and land
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Step(st, s, 0.016, ev);
+
+        Bot(s).stateFlags |=  NetStateFlags::IS_JUMPING;
+        Bot(s).stateFlags &= ~NetStateFlags::IS_GROUNDED;
+        uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::JumpStart) == 1, "jump fires on the rising edge");
+
+        Bot(s).stateFlags &= ~NetStateFlags::IS_JUMPING;
+        Bot(s).stateFlags |=  NetStateFlags::IS_GROUNDED;
+        n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::JumpLand) == 1, "land fires when grounded goes true again");
+    }
+
+    // --- damage and death
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Step(st, s, 0.016, ev);
+
+        s.localPlayer.health = 70;
+        uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::TakeDamage) == 1, "local health drop plays take-damage");
+        CHECK(ev[0].playerId == AUDIO_EVENT_LOCAL,      "local damage is not spatialised");
+
+        s.localPlayer.health = 100;      // respawn heal
+        n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::TakeDamage) == 0, "healing must not play take-damage");
+
+        Bot(s).stateFlags |= NetStateFlags::IS_DEAD;
+        n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::Death) == 1, "death fires on the rising edge");
+    }
+
+    // --- the local player's own shots and reloads come from prediction, never
+    //     from the snapshot, or they would double up
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Step(st, s, 0.016, ev);
+
+        s.localPlayer.fireCounter = 1;
+        s.localPlayer.stateFlags |= NetStateFlags::IS_RELOADING;
+        const uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::WeaponFire) == 0,   "local shots must not come from the snapshot");
+        CHECK(CountOf(ev, n, SoundId::WeaponReload) == 0, "local reloads must not come from the snapshot");
+    }
+
+    // --- a slot that goes away and comes back must not fire stale edges
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Bot(s).fireCounter = 50;
+        Step(st, s, 0.016, ev);
+
+        s.remotePlayerCount = 0;                  // bot disconnects
+        Step(st, s, 0.016, ev);
+
+        s = MakeSnapshot();                       // a different player reuses the slot
+        Bot(s).fireCounter = 0;
+        const uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::WeaponFire) == 0,
+              "a reused slot must re-prime, not diff against the previous occupant");
+    }
+
+    // --- footsteps: paced by speed, silent in the air
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Step(st, s, 0.016, ev);
+
+        Bot(s).velocity = DirectX::XMFLOAT3(6.0f, 0.0f, 0.0f);   // running
+        int steps = 0;
+        for (int i = 0; i < 100; ++i) steps += CountOf(ev, Step(st, s, 0.016, ev), SoundId::Footstep);
+        // 100 * 16ms = 1.6s at the run interval
+        const int expected = (int)(1.6 / AudioEventConfig::FOOTSTEP_INTERVAL_RUN);
+        CHECK(steps >= expected - 1 && steps <= expected + 1, "run footsteps are paced by the run interval");
+
+        Bot(s).stateFlags &= ~NetStateFlags::IS_GROUNDED;
+        int airborne = 0;
+        for (int i = 0; i < 60; ++i) airborne += CountOf(ev, Step(st, s, 0.016, ev), SoundId::Footstep);
+        CHECK(airborne == 0, "no footsteps while airborne");
+
+        Bot(s).stateFlags |= NetStateFlags::IS_GROUNDED;
+        Bot(s).velocity = DirectX::XMFLOAT3(0.1f, 0.0f, 0.0f);   // below the threshold
+        int idle = 0;
+        for (int i = 0; i < 60; ++i) idle += CountOf(ev, Step(st, s, 0.016, ev), SoundId::Footstep);
+        CHECK(idle == 0, "no footsteps below the minimum speed");
+    }
+
+    // --- kill feed drives the kill-confirm sting, once per new kill
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Step(st, s, 0.016, ev);
+
+        s.latestKillSeq = 1;
+        s.recentKills[0] = KillFeedEntry{ LOCAL_ID, BOT_ID, 0, 1 };
+        uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::KillConfirm) == 1, "a new kill by the local player stings once");
+
+        n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::KillConfirm) == 0, "the same kill seq must not sting twice");
+
+        s.latestKillSeq = 2;
+        s.recentKills[1] = KillFeedEntry{ BOT_ID, LOCAL_ID, 1, 0 };   // someone else's kill
+        n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::KillConfirm) == 0, "only the local player's kills sting");
+    }
+
+    std::printf(g_fail ? "\n%d FAILED\n" : "\nALL PASSED\n", g_fail);
+    return g_fail ? 1 : 0;
+}
