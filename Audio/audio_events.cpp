@@ -65,7 +65,9 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
 
         if (!isLocal) {
             const uint16_t shots = CounterDelta(pv.fireCounter, cur.fireCounter);
-            if (shots > 0) {
+            // Above the threshold the counter was reset (match restart): emit
+            // nothing and re-prime via st.prev[pid] = cur below.
+            if (shots > 0 && shots <= AudioEventConfig::FIRE_COUNTER_RESET_THRESHOLD) {
                 const uint16_t play = (shots > AudioEventConfig::MAX_CATCHUP_SHOTS)
                                     ? AudioEventConfig::MAX_CATCHUP_SHOTS : shots;
                 for (uint16_t i = 0; i < play; ++i) push(SoundId::WeaponFire, emitId);
@@ -125,17 +127,23 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
     if (!st.killSeqPrimed) {
         st.lastShownKillSeq = snap.latestKillSeq;
         st.killSeqPrimed    = true;
-    } else if (snap.latestKillSeq > st.lastShownKillSeq) {
-        uint32_t from = snap.latestKillSeq > KILL_FEED_SIZE
-                      ? snap.latestKillSeq - KILL_FEED_SIZE : 0;
-        if (from < st.lastShownKillSeq) from = st.lastShownKillSeq;
+    } else {
+        // A match reset zeroes latestKillSeq; without re-arming, kill-confirm
+        // stays silent for the whole next match.
+        if (snap.latestKillSeq < st.lastShownKillSeq) st.lastShownKillSeq = snap.latestKillSeq;
 
-        for (uint32_t seq = from; seq < snap.latestKillSeq; ++seq) {
-            const KillFeedEntry& e = snap.recentKills[seq % KILL_FEED_SIZE];
-            if (e.killerId == snap.localPlayerId && e.victimId != snap.localPlayerId)
-                push(SoundId::KillConfirm, AUDIO_EVENT_LOCAL);
+        if (snap.latestKillSeq > st.lastShownKillSeq) {
+            uint32_t from = snap.latestKillSeq > KILL_FEED_SIZE
+                          ? snap.latestKillSeq - KILL_FEED_SIZE : 0;
+            if (from < st.lastShownKillSeq) from = st.lastShownKillSeq;
+
+            for (uint32_t seq = from; seq < snap.latestKillSeq; ++seq) {
+                const KillFeedEntry& e = snap.recentKills[seq % KILL_FEED_SIZE];
+                if (e.killerId == snap.localPlayerId && e.victimId != snap.localPlayerId)
+                    push(SoundId::KillConfirm, AUDIO_EVENT_LOCAL);
+            }
+            st.lastShownKillSeq = snap.latestKillSeq;
         }
-        st.lastShownKillSeq = snap.latestKillSeq;
     }
 
     return n;

@@ -19,6 +19,11 @@ namespace AudioEventConfig {
 // doesn't dump a wall of gunfire into one frame.
 constexpr uint16_t MAX_CATCHUP_SHOTS = 2;
 
+// A match reset zeroes fireCounter while the player stays in the snapshot, so
+// the wrap-safe delta reads as a huge jump. Above this, re-prime silently
+// instead of playing catch-up shots.
+constexpr uint16_t FIRE_COUNTER_RESET_THRESHOLD = 256;
+
 constexpr float  FOOTSTEP_SPEED_MIN     = 0.5f;   // m/s below this: standing still
 constexpr float  FOOTSTEP_SPEED_RUN     = 5.0f;   // m/s above this: use the run cadence
 constexpr double FOOTSTEP_INTERVAL_WALK = 0.45;   // seconds between steps
