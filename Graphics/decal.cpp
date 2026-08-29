@@ -1,8 +1,13 @@
 #include <cmath>
 
 #include "decal.h"
+
+// The standalone test build (Game\tests\test_decal.cpp) defines DECAL_TEST_BUILD
+// to stay D3D-free.
+#ifndef DECAL_TEST_BUILD
 #include "billboard.h"
 #include "texture.h"
+#endif
 
 using namespace DirectX;
 
@@ -29,18 +34,20 @@ namespace
 	{
 		const XMVECTOR n = XMLoadFloat3(&normal);
 
+		// World-up for walls; floor and ceiling normals are parallel to it, so +X.
 		XMVECTOR helper = (std::fabs(normal.y) < 0.999f)
-			? XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f)   // floor/ceiling: reference up in world
-			: XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);  // vertical wall: world +X
+			? XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f)
+			: XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);
 		const XMVECTOR t1 = XMVector3Normalize(XMVector3Cross(helper, n));
 		const XMVECTOR t2 = XMVector3Cross(n, t1);
 
 		// Billboard shader multiplies posL (x,y in quad plane, z unused) by world:
-		// rows are the quad's right (t1), up (t2) and normal (n).
+		// rows are the quad's right (t1), up (t2) and normal (n). Pack row-major so
+		// row0=t1, row1=t2, row2=n land directly in the matrix rows.
 		const XMMATRIX w = XMMatrixSet(
-			XMVectorGetX(t1), XMVectorGetX(t2), XMVectorGetX(n), 0.0f,
-			XMVectorGetY(t1), XMVectorGetY(t2), XMVectorGetY(n), 0.0f,
-			XMVectorGetZ(t1), XMVectorGetZ(t2), XMVectorGetZ(n), 0.0f,
+			XMVectorGetX(t1), XMVectorGetY(t1), XMVectorGetZ(t1), 0.0f,
+			XMVectorGetX(t2), XMVectorGetY(t2), XMVectorGetZ(t2), 0.0f,
+			XMVectorGetX(n), XMVectorGetY(n), XMVectorGetZ(n), 0.0f,
 			0.0f, 0.0f, 0.0f, 1.0f);
 
 		const XMMATRIX scaled = w * XMMatrixScaling(DECAL_SIZE, DECAL_SIZE, DECAL_SIZE);
@@ -56,7 +63,12 @@ namespace
 
 void Decal_Initialize()
 {
+#ifdef DECAL_TEST_BUILD
+	// Standalone test build: no renderer, no texture to load.
+	g_BulletHoleTexId = -1;
+#else
 	g_BulletHoleTexId = Texture_LoadFromFile(L"resource/texture/bullet_hole.png");
+#endif
 	for (Decal& d : g_Decals) d.active = false;
 	g_DecalCursor = 0;
 	g_DecalCount = 0;
@@ -84,6 +96,10 @@ void Decal_Create(const XMFLOAT3& hitPos, const XMFLOAT3& normal)
 
 void Decal_Draw()
 {
+#ifdef DECAL_TEST_BUILD
+	// Standalone test build: no renderer, nothing to draw.
+	return;
+#else
 	if (g_BulletHoleTexId < 0) return;
 	const XMFLOAT4 white = { 1.0f, 1.0f, 1.0f, 1.0f };
 	for (const Decal& d : g_Decals)
@@ -92,9 +108,15 @@ void Decal_Draw()
 		const XMMATRIX w = XMLoadFloat4x4(&d.world);
 		Billboard_DrawWorld(g_BulletHoleTexId, w, white);
 	}
+#endif
 }
 
 int Decal_GetCount()
 {
 	return g_DecalCount;
+}
+
+XMFLOAT4X4 Decal_DebugGetWorldMatrix(int slotIndex)
+{
+	return g_Decals[slotIndex].world;
 }

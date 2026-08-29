@@ -221,10 +221,8 @@ void Game_Update(double elapsed_time)
 		UI::PushHealth(g_PlayerFps->GetHealth(), 200);
 		UI::PushAmmo(g_PlayerFps->GetAmmo(), g_PlayerFps->GetAmmoReserve());
 
-		// Local impact FX: polls the fire counter and raycasts a shot per new
-		// round. Only while playing (paused -> ConsumeRound doesn't fire -> no
-		// diff -> safe no-op).
-		ImpactFx_Update();
+		// Raycasts an impact for each new round on the local fire counter.
+		ImpactFx_Update(elapsed_time);
 	}
 
 	// Local player uses client-side prediction, not interpolation; corrections go

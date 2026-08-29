@@ -71,8 +71,11 @@ static void HitSparkBurst(const XMFLOAT3& hitPos, const XMFLOAT3& normal)
 	Particle_EmitDirectional(g_SparkConfigId, hitPos, SPARKS_PER_HIT, normal);
 }
 
-void ImpactFx_Update()
+void ImpactFx_Update(double elapsed_time)
 {
+	// Particles advance even when the shot polling below returns early.
+	Particle_Update(elapsed_time);
+
 	// Poll the client-predicted fire counter: it increments in
 	// PlayerFps::ConsumeRound at trigger time, which is when a hitscan should be
 	// shown client-side.

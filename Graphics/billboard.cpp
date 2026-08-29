@@ -21,6 +21,9 @@ namespace
 
 void Billboard_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext*)
 {
+	// Game_Initialize runs again every round; release the previous buffer.
+	SAFE_RELEASE(g_pVertexBuffer);
+
 	const Vertex3D vertices[]
 	{
 		{ { -0.5f,  0.5f, 0.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f } },  // top-left
@@ -42,8 +45,8 @@ void Billboard_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext*)
 
 void Billboard_Finalize(void)
 {
+	// Only the quad buffer is per-scene; main.cpp finalizes the shader module.
 	SAFE_RELEASE(g_pVertexBuffer);
-	Shader_Billboard_Finalize();
 }
 
 void Billboard_SetCamera(const XMFLOAT4X4& view)
