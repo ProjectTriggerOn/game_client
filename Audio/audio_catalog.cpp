@@ -45,8 +45,8 @@ AudioBus ParseBus(std::string_view s)
 
 bool AudioCatalog_Load(const char* tomlPath, AudioFileExists exists)
 {
-    for (auto& d : g_Defs) d = SoundDef{};
-
+    // g_Defs is untouched until the parse succeeds, so a malformed reload keeps
+    // the catalog already loaded.
     toml::table tbl;
     try {
         tbl = toml::parse_file(tomlPath);
@@ -54,6 +54,9 @@ bool AudioCatalog_Load(const char* tomlPath, AudioFileExists exists)
         std::printf("[audio] catalog parse failed (%s): %s\n", tomlPath, e.description().data());
         return false;
     }
+
+    // Staged and committed after the whole pass, so a reload is all-or-nothing.
+    SoundDef staged[(size_t)SoundId::Count];
 
     int loaded = 0;
     for (size_t i = 0; i < (size_t)SoundId::Count; ++i) {
@@ -86,9 +89,11 @@ bool AudioCatalog_Load(const char* tomlPath, AudioFileExists exists)
 
         if (d.maxInstances == 0) d.maxInstances = 1;
 
-        g_Defs[i] = std::move(d);
-        if (g_Defs[i].IsValid()) ++loaded;
+        staged[i] = std::move(d);
+        if (staged[i].IsValid()) ++loaded;
     }
+
+    for (size_t i = 0; i < (size_t)SoundId::Count; ++i) g_Defs[i] = std::move(staged[i]);
 
     std::printf("[audio] catalog: %d/%d entries loaded from %s\n",
                 loaded, (int)SoundId::Count, tomlPath);
