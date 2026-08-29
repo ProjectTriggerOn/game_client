@@ -115,13 +115,11 @@ void InputProducer::Update(double deltaTime)
 
 void InputProducer::SampleInput()
 {
-    // ========================================================================
-    // Camera Angles (from PlayerCamFps) — always sampled so a paused player's
-    // aim direction stays where they left it (camera doesn't move while paused).
-    // ========================================================================
-    DirectX::XMFLOAT3 camFront = PlayerCamFps_GetFront();
-    m_Yaw   = atan2f(camFront.x, camFront.z);
-    m_Pitch = asinf(camFront.y);
+    // Sampled even while paused, so aim stays put. Raw angles, not the rendered
+    // front: the server adds its own recoil punch, so sending the punched view
+    // would apply it twice.
+    m_Yaw   = PlayerCamFps_GetRawYaw();
+    m_Pitch = PlayerCamFps_GetRawPitch();
 
     // No movement or buttons while paused, in a menu or outside the game scene;
     // the tick and aim are still reported.

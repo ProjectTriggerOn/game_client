@@ -45,25 +45,17 @@ inline float PunchEnvelope(uint16_t burstIdx)
     return ENV[burstIdx < 4 ? burstIdx : 3];
 }
 
-//-----------------------------------------------------------------------------
-// RecoilSpreadRadians — current aim-cone half-angle for a shot.
-//   moveFactor: 0 = still, 1 = full run. Movement multiplies the BASE
-//   (HIP ×1.5, ADS ×1.3); bloom is added unscaled.
-//-----------------------------------------------------------------------------
+// Aim-cone half-angle for a shot. moveFactor (0 = still, 1 = full run) scales
+// the base cone (up to x1.5 hip, x1.3 ADS); bloom is added unscaled.
+// No default argument and no 3-arg overload: together they make a 3-arg call
+// ambiguous (C2668).
 inline float RecoilSpreadRadians(uint8_t teamId, bool ads, float bloomDeg,
-                                 float moveFactor = 0.0f)
+                                 float moveFactor)
 {
     const RecoilConfig::WeaponSpec& w = RecoilConfig::SpecForTeam(teamId);
     const float base = (ads ? w.spreadBaseDegAds : w.spreadBaseDegHip) * kDegToRad;
     const float moveMult = 1.0f + moveFactor * (ads ? 0.3f : 0.5f);
     return base * moveMult + bloomDeg * kDegToRad;
-}
-
-inline float RecoilSpreadRadians(uint8_t teamId, bool ads, float bloomDeg)
-{
-    const RecoilConfig::WeaponSpec& w = RecoilConfig::SpecForTeam(teamId);
-    return (ads ? w.spreadBaseDegAds : w.spreadBaseDegHip) * kDegToRad
-         + bloomDeg * kDegToRad;
 }
 
 // Deterministic in-cone offset for one shot: two hashed samples mapped

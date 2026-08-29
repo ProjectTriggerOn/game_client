@@ -18,6 +18,11 @@ void PlayerCamFps_SetFront(const DirectX::XMFLOAT3& front);
 void PlayerCamFps_SetYaw(float yaw);
 void PlayerCamFps_SetPitch(float pitch);
 
+// Raw aim angles without recoil punch, for the InputCmd: it carries pure
+// player intent, and punch is visual only.
+float PlayerCamFps_GetRawYaw();
+float PlayerCamFps_GetRawPitch();
+
 void PlayerCamFps_SetInvertY(bool invert = true);
 bool PlayerCamFps_GetInvertY();
 
