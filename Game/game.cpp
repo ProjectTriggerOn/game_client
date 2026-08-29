@@ -173,11 +173,13 @@ void Game_Initialize()
 	extern MockServer* g_pMockServer;
 	if (g_pMockServer) g_pMockServer->ResetSession();
 
-	// Reset client-side scoring trackers so a fresh match starts clean (the
-	// scoreboard overlay hidden, kill-feed dedup re-zeroed).
+	// A new match starts clean: scoreboard hidden, kill-feed dedup and audio
+	// derivation reset, so nothing carries over from the previous match.
 	g_HasSnapshot = false;
 	g_LastShownKillSeq = 0;
 	g_ScoreboardShown = false;
+	g_LastAudioEventCount = 0;
+	g_AudioEventState.Reset();
 	UI::PushScoreboardVisible(false);
 
 	// Not spatialised: the ambient bed is the room, not a point in it.
