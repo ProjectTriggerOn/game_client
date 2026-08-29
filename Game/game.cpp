@@ -31,6 +31,8 @@
 #include "ui_widget.h"
 #include "ui_manager.h"
 #include "mouse.h"
+#include "audio.h"
+#include "audio_events.h"
 #include <cwchar>
 #include <vector>
 #include <cstdio>
@@ -82,6 +84,13 @@ namespace{
 	bool     g_HasSnapshot = false;
 	uint32_t g_LastShownKillSeq = 0;   // highest kill seq already pushed to the feed
 	bool     g_ScoreboardShown = false;
+
+	// Newest snapshot of the frame, for audio event derivation. Derivation runs
+	// once per frame rather than per snapshot: every signal it reads is cumulative
+	// (fireCounter, latestKillSeq) or a level flag, so the newest snapshot carries
+	// the full delta, and the footstep metronome stays on the frame clock.
+	Snapshot        g_LatestSnapshot{};
+	AudioEventState g_AudioEventState{};
 
 	// Append {"id":I,"k":K,"d":D,"me":bool} rows for one team into a bounded
 	// buffer; returns chars written.
@@ -326,6 +335,9 @@ void Game_Update(double elapsed_time)
 			UI::PushMatchResult(rjson);
 			g_GameState = RESULT;
 		}
+
+		// Audio derivation runs once per frame after this loop, on the newest snapshot.
+		g_LatestSnapshot = snap;
 	}
 
 	// Tab scoreboard: an overlay within the hud page (Display level, no cursor
@@ -375,6 +387,28 @@ void Game_Update(double elapsed_time)
 	{
 		if (g_RemotePlayerActive[i])
 			g_RemotePlayers[i].Update(elapsed_time, g_ClientClock);
+	}
+
+	// Positions resolve to the remote player's render position so the sound lines
+	// up with the model the player can see, not the raw server state.
+	if (g_HasSnapshot)
+	{
+		AudioEvent    events[32];
+		const uint8_t count = AudioEvents_Derive(g_AudioEventState, g_LatestSnapshot,
+		                                         elapsed_time, events, 32);
+		for (uint8_t i = 0; i < count; ++i)
+		{
+			const AudioEvent& e = events[i];
+			if (e.playerId == AUDIO_EVENT_LOCAL)
+			{
+				Audio_PlayOneShot(e.id, e.gainScale);
+			}
+			else if (e.playerId < MAX_PLAYERS && g_RemotePlayerActive[e.playerId])
+			{
+				Audio_PlayOneShotAt(e.id, g_RemotePlayers[e.playerId].GetRenderPosition(),
+				                    e.gainScale);
+			}
+		}
 	}
 
 	Fade_Update(elapsed_time);
