@@ -36,6 +36,11 @@ void Particle_Draw();
 int Particle_RegisterConfig(const ParticleConfig& config); // -1 when full
 void Particle_Emit(int configId, const DirectX::XMFLOAT3& pos, int count);
 
+// Overrides only the cone axis for this burst, e.g. sparks along a hit normal
+// that isn't known when the config is registered.
+void Particle_EmitDirectional(int configId, const DirectX::XMFLOAT3& pos,
+	int count, const DirectX::XMFLOAT3& direction);
+
 int Particle_GetActiveCount();
 
 // Test/inspection accessors (index into the pool, not a handle).
