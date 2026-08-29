@@ -302,6 +302,12 @@ void PushAmmo(int current, int reserve) {
     CallJsFn2("onAmmoChanged", (double)current, (double)reserve);
 }
 
+void PushDamageFlash() {
+    if (!g_bridgeView) return;
+    // Only called from UI::Render's flush, so EvaluateScript is safe here.
+    g_bridgeView->EvaluateScript("window.GameHUD && GameHUD.onDamage && GameHUD.onDamage();");
+}
+
 void PushScores(int red, int blue) {
     CallJsFn2("onScoresChanged", (double)red, (double)blue);
 }

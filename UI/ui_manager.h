@@ -38,6 +38,9 @@ bool IsModalActive();   // == Modal. Read by MousePolicy_Apply to free the curso
 void PushHealth(int current, int maxHp);
 void PushAmmo(int current, int reserve);
 
+// Rising-edge pulse that starts the damage vignette; CSS owns the fade-out.
+void PushDamageFlash();
+
 void PushScores(int red, int blue);
 void PushMatchTimer(float secondsRemaining);
 void PushKillFeed(int killerId, int victimId, int killerTeam, int victimTeam);
