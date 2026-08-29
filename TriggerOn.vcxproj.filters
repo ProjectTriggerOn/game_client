@@ -129,9 +129,6 @@
     <ClCompile Include="Graphics\WICTextureLoader11.cpp">
       <Filter>Graphics</Filter>
     </ClCompile>
-    <ClCompile Include="Graphics\effect.cpp">
-      <Filter>Graphics</Filter>
-    </ClCompile>
     <ClCompile Include="Graphics\fade.cpp">
       <Filter>Graphics</Filter>
     </ClCompile>
@@ -194,6 +191,21 @@
     </ClCompile>
     <ClCompile Include="Network\enet_client_network.cpp">
       <Filter>Network</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\audio.cpp">
+      <Filter>Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\audio_catalog.cpp">
+      <Filter>Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\audio_events.cpp">
+      <Filter>Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\audio_backend_miniaudio.cpp">
+      <Filter>Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\miniaudio_impl.cpp">
+      <Filter>Audio</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -314,9 +326,6 @@
     <ClInclude Include="Graphics\WICTextureLoader11.h">
       <Filter>Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="Graphics\effect.h">
-      <Filter>Graphics</Filter>
-    </ClInclude>
     <ClInclude Include="Graphics\fade.h">
       <Filter>Graphics</Filter>
     </ClInclude>
@@ -389,6 +398,18 @@
     <ClInclude Include="Network\net_packet.h">
       <Filter>Network</Filter>
     </ClInclude>
+    <ClInclude Include="Audio\audio.h">
+      <Filter>Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Audio\audio_backend.h">
+      <Filter>Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Audio\audio_catalog.h">
+      <Filter>Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Audio\audio_events.h">
+      <Filter>Audio</Filter>
+    </ClInclude>
     <ClInclude Include="ThirdParty\enet\include\enet\enet.h">
       <Filter>ThirdParty</Filter>
     </ClInclude>
@@ -451,14 +472,6 @@
     <Image Include="resource\texture\black.png">
       <Filter>Resource Files</Filter>
     </Image>
-  </ItemGroup>
-  <ItemGroup>
-    <Media Include="resource\audio\bgm.wav">
-      <Filter>Resource Files</Filter>
-    </Media>
-    <Media Include="resource\audio\se.wav">
-      <Filter>Resource Files</Filter>
-    </Media>
   </ItemGroup>
   <ItemGroup>
     <Library Include="ThirdParty\enet\lib\enet.lib">

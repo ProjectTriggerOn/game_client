@@ -9,11 +9,13 @@
 struct SoundDef {
     std::vector<std::string> files;          // variants; one is picked at random per play
     AudioBus bus          = AudioBus::Sfx;
-    bool     loop         = false;
-    // There is deliberately no `spatial` flag: the call site already decides.
-    // Audio_PlayOneShot is 2D, Audio_PlayOneShotAt is 3D, and the backend keys
-    // off whether it was handed a position.  A catalog flag would be a second,
-    // silently-ignored source of truth.
+
+    // Stream from disk instead of holding decoded PCM. Only for long beds like
+    // the ~9 MB ambient loop; one-shots must start instantly.
+    bool     stream       = false;
+
+    // No `spatial` or `loop` flag: the call site decides (PlayOneShot vs
+    // PlayOneShotAt, PlayLoop), so a catalog copy would be ignored.
     float    gainDb       = 0.0f;
     float    pitchCents   = 0.0f;            // +/- random range, 0 = no randomisation
     uint8_t  maxInstances = 4;               // concurrent voices before stealing kicks in

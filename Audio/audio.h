@@ -14,7 +14,6 @@ enum class SoundId : uint16_t {
     Footstep,
     JumpStart,
     JumpLand,
-    Hitmarker,
     TakeDamage,
     Death,
     KillConfirm,
@@ -36,12 +35,9 @@ struct AudioListener {
     DirectX::XMFLOAT3 up;
 };
 
-//-----------------------------------------------------------------------------
-// AudioHandle — index + generation.  Only looping sounds get one; one-shots
-// need no handle because there is nothing to stop or move.  The generation bits
-// make a stale handle a no-op instead of a dangling write, which matters
-// because a remote player can disconnect while their footstep loop is live.
-//-----------------------------------------------------------------------------
+// Index + generation, for looping sounds only. The generation makes a stale
+// handle (e.g. one held across a scene change after its slot was recycled) a
+// no-op instead of a write into whatever now occupies the slot.
 struct AudioHandle {
     uint32_t bits = 0;
     bool IsValid() const { return bits != 0; }
@@ -50,9 +46,13 @@ struct AudioHandle {
 void Audio_Initialize();
 void Audio_Finalize();
 
-// Call once per frame, before anything plays, so this frame's sounds are
-// positioned against this frame's listener.
-void Audio_Update(double elapsed_time, const AudioListener& listener);
+// Reclaims voices whose one-shots finished. Call first in the frame, before any
+// Audio_Play*, or last frame's finished sounds count against this frame's voice
+// budget and a live one gets dropped.
+void Audio_BeginFrame();
+
+// Call after the scene update so spatialisation uses this frame's camera.
+void Audio_SetListener(const AudioListener& listener);
 
 void        Audio_PlayOneShot  (SoundId id, float gainScale = 1.0f);
 void        Audio_PlayOneShotAt(SoundId id, const DirectX::XMFLOAT3& world, float gainScale = 1.0f);

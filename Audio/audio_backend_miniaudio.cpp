@@ -5,12 +5,12 @@
 // no handle, so concurrency can't be capped. A dozen gunshots can land in one
 // frame after packet-loss catch-up; uncapped, the mix clips.
 //
-// Why a hand-rolled pool instead of miniaudio's fire-and-forget playback: the
-// inline API frees voices for you but hands back no handle, so there is no way
-// to cap concurrency.  With 60Hz snapshots and packet-loss catch-up, a dozen
-// gunshots can land in one frame; without a cap they all play and the mix
-// clips.  The pool caps per sound and steals by priority.
-//=============================================================================
+// Threading: all state in this file is touched from the game thread only, and
+// no miniaudio callback is installed here, so there is no lock. The ma_sound
+// setters used below publish through miniaudio's own atomics, so calling them
+// on an audible sound is safe. ma_sound_uninit blocks until in-flight
+// processing of the node finishes, so releasing (stealing) a voice mid-playback
+// is safe too.
 #include "audio_backend.h"
 #include "audio_catalog.h"
 #include "audio_asset_io.h"
@@ -25,7 +25,7 @@
 namespace {
 
 // Handle layout: [31:24] SoundId | [23:16] index | [15:0] generation.
-// SoundId::Count is 15 and maxInstances is a uint8_t, so both fit with room
+// SoundId::Count is 14 and maxInstances is a uint8_t, so both fit with room
 // to spare; encoding the pool directly means resolution is a plain decode
 // (SoundId -> pool -> slot -> generation check) with no side table needed.
 constexpr uint32_t kGenBits    = 16;
@@ -36,6 +36,9 @@ constexpr uint32_t kIndexShift = kGenBits;
 constexpr uint32_t kIdShift    = kGenBits + kIndexBits;
 
 struct Voice {
+    // Stored by value, and a started sound's node graph holds a raw pointer to
+    // it. Pool::voices is sized once in Initialize() and never resized until
+    // Finalize(); growing a pool at runtime requires stable storage first.
     ma_sound sound{};
     AudioAssetIo::Source source{};
     bool     inited     = false;
@@ -59,6 +62,9 @@ bool           g_EngineInited = false;
 uint64_t       g_PlayCounter  = 0;
 
 std::mt19937 g_Rng{ 0xA0D10 };
+
+// Files registered by PreloadCatalog(), so Finalize() unregisters exactly those.
+std::vector<std::string> g_Preloaded;
 
 ma_sound_group* GroupFor(AudioBus bus)
 {
@@ -110,6 +116,7 @@ void ReleaseVoice(Voice& v)
 // SoundDef::priority matters; within a pool, stealing is oldest-first.
 constexpr int kMaxTotalVoices = 48;
 
+// Also backs ActiveVoiceCount(), so the debug readout matches the enforced budget.
 int TotalActiveVoices()
 {
     int n = 0;
@@ -172,7 +179,8 @@ Voice* AcquireVoice(Pool& pool, const SoundDef& def, size_t& outIndex)
             oldest      = i;
         }
     }
-    outIndex = oldest;
+    pool.next = (oldest + 1) % pool.voices.size();
+    outIndex  = oldest;
     return &pool.voices[oldest];
 }
 
@@ -181,10 +189,19 @@ bool StartVoice(Voice& v, const SoundDef& def, SoundId id,
 {
     ReleaseVoice(v);
 
+    // Callers check IsValid(), but an empty files[] would make the distribution
+    // below (0, SIZE_MAX), so guard where the hazard is.
+    if (def.files.empty()) return false;
+
     const std::string& file =
         def.files[std::uniform_int_distribution<size_t>(0, def.files.size() - 1)(g_Rng)];
 
-    ma_uint32 flags = (ma_uint32)MA_SOUND_FLAG_DECODE;
+    // Non-streamed files are pinned by PreloadCatalog(), so DECODE does no file
+    // I/O here. A streaming loop needs LOOPING at init: the stream pre-fills its
+    // first page then and would leave a gap at the wrap point otherwise.
+    ma_uint32 flags = def.stream ? (ma_uint32)MA_SOUND_FLAG_STREAM
+                                 : (ma_uint32)MA_SOUND_FLAG_DECODE;
+    if (def.stream && loop) flags |= (ma_uint32)MA_SOUND_FLAG_LOOPING;
     if (!world) flags |= (ma_uint32)MA_SOUND_FLAG_NO_SPATIALIZATION;
 
     if (v.source.InitFromFile(&g_Engine, file.c_str(), flags,
@@ -219,6 +236,49 @@ bool StartVoice(Voice& v, const SoundDef& def, SoundId id,
     return ma_sound_start(&v.sound) == MA_SUCCESS;
 }
 
+// Registers every non-streaming catalog file with the resource manager for the
+// process lifetime. The manager drops decoded buffers at refcount zero, and
+// ReclaimVoices() releases finished one-shots each frame, so without this a
+// sound that isn't audible would be opened and decoded on the game thread at
+// its next play. The catalog is ~2 MB; the ambient bed is streamed and skipped.
+// A file that fails to register just loads on demand.
+void PreloadCatalog()
+{
+    if (AudioAssetIo::Packed()) return;
+    ma_resource_manager* rm = ma_engine_get_resource_manager(&g_Engine);
+    if (!rm) {
+        DebugLog_Printf("audio", "no resource manager - sounds will load on first play");
+        return;
+    }
+
+    int ok = 0;
+    for (size_t i = 0; i < (size_t)SoundId::Count; ++i) {
+        const SoundDef& def = AudioCatalog_Get((SoundId)i);
+        if (def.stream) continue;
+        for (const std::string& file : def.files) {
+            const ma_result r = ma_resource_manager_register_file(
+                rm, file.c_str(), (ma_uint32)MA_RESOURCE_MANAGER_DATA_SOURCE_FLAG_DECODE);
+            if (r != MA_SUCCESS) {
+                DebugLog_Printf("audio", "preload failed (%s) - will load on demand", file.c_str());
+                continue;
+            }
+            g_Preloaded.push_back(file);
+            ++ok;
+        }
+    }
+    DebugLog_Printf("audio", "preloaded %d catalog files", ok);
+}
+
+void UnloadCatalog()
+{
+    ma_resource_manager* rm = ma_engine_get_resource_manager(&g_Engine);
+    if (rm) {
+        for (const std::string& file : g_Preloaded)
+            ma_resource_manager_unregister_file(rm, file.c_str());
+    }
+    g_Preloaded.clear();
+}
+
 } // namespace
 
 namespace AudioBackend {
@@ -246,6 +306,8 @@ bool Initialize()
         g_Pools[i].voices.resize(def.IsValid() ? def.maxInstances : 0);
     }
 
+    PreloadCatalog();
+
     return true;
 }
 
@@ -255,6 +317,10 @@ void Finalize()
         for (Voice& v : pool.voices) ReleaseVoice(v);
         pool.voices.clear();
     }
+
+    // After the voices (a buffer must outlive every sound reading it), before
+    // the engine that owns the resource manager.
+    UnloadCatalog();
 
     for (size_t i = 0; i < (size_t)AudioBus::Count; ++i) {
         if (!g_GroupInited[i]) continue;
@@ -276,11 +342,10 @@ void SetListener(const AudioListener& l)
     ma_engine_listener_set_world_up (&g_Engine, 0, l.up.x,       l.up.y,       l.up.z);
 }
 
-void Update(double)
+void ReclaimVoices()
 {
-    // Reclaim finished one-shots so their decoded buffers do not pile up.
-    // Loops are never reclaimed here; they only end via StopLoop or by being
-    // stolen for the global voice budget (see CheapestActive).
+    // Loops are never reclaimed here; they end via StopLoop or when their own
+    // pool saturates.
     for (Pool& pool : g_Pools) {
         for (Voice& v : pool.voices) {
             if (v.inited && !v.looping && !ma_sound_is_playing(&v.sound)) ReleaseVoice(v);
@@ -315,12 +380,8 @@ uint32_t PlayLoop(SoundId id, const DirectX::XMFLOAT3* world)
     Voice* v = AcquireVoice(pool, def, index);
     if (!v) return 0;
     if (!StartVoice(*v, def, id, world, 1.0f, true)) {
-        // StartVoice can fail after ma_sound_init_from_file already succeeded
-        // (i.e. ma_sound_start itself failed), leaving the voice inited and
-        // marked looping. Update() only reclaims !looping voices, so without
-        // this the slot would leak forever, counting against the global
-        // voice budget with no handle able to reach it. Safe to call even
-        // when init itself failed: ReleaseVoice no-ops on an uninited voice.
+        // If only ma_sound_start failed, the voice is inited and looping, which
+        // ReclaimVoices() never frees and no handle can reach.
         ReleaseVoice(*v);
         return 0;
     }
@@ -351,11 +412,7 @@ void SetBusVolume(AudioBus bus, float linear01)
 
 int ActiveVoiceCount()
 {
-    int n = 0;
-    for (const Pool& pool : g_Pools)
-        for (const Voice& v : pool.voices)
-            if (v.inited) ++n;
-    return n;
+    return TotalActiveVoices();
 }
 
 } // namespace AudioBackend

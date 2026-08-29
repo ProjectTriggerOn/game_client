@@ -338,6 +338,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			// Every scene, every frame.
 			UI::ProcessInput();
 
+			// Before Scene_Update, so last frame's finished one-shots don't count
+			// against the voice budget while this frame's sounds are allocated.
+			Audio_BeginFrame();
+
 			Scene_Update(elapsed_time);
 
 			// Listener follows the camera.  Must run after Scene_Update so this
@@ -346,7 +350,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 				const DirectX::XMFLOAT3& camPos   = Camera_GetPosition();
 				const DirectX::XMFLOAT3& camFront = Camera_GetFront();
 				AudioListener listener{ camPos, camFront, DirectX::XMFLOAT3(0.0f, 1.0f, 0.0f) };
-				Audio_Update(elapsed_time, listener);
+				Audio_SetListener(listener);
 			}
 
 			// The sole owners of cursor state and UI input level/page. After
