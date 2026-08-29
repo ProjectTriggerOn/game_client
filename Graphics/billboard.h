@@ -14,3 +14,8 @@ void Billboard_SetCamera(const DirectX::XMFLOAT4X4& view);
 void Billboard_Draw(int texID, const DirectX::XMFLOAT3& position,
 	const DirectX::XMFLOAT2& scale, const DirectX::XMFLOAT2& pivot,
 	const DirectX::XMFLOAT4& color);
+
+// Draws the unit quad with an explicit world matrix and no camera facing
+// (surface-aligned decals).
+void Billboard_DrawWorld(int texID, const DirectX::XMMATRIX& world,
+	const DirectX::XMFLOAT4& color);

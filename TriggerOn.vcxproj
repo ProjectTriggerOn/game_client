@@ -179,6 +179,7 @@ exit /b 0
     <ClCompile Include="Core\debug_log.cpp" />
     <ClCompile Include="Core\debug_ostream.cpp" />
     <ClCompile Include="Core\debug_text.cpp" />
+    <ClCompile Include="Graphics\decal.cpp" />
     <ClCompile Include="Core\direct3d.cpp" />
     <ClCompile Include="Core\display_manager.cpp" />
     <ClCompile Include="Graphics\fade.cpp" />
@@ -262,6 +263,7 @@ exit /b 0
     <ClInclude Include="Core\debug_imgui.h" />
     <ClInclude Include="Core\debug_log.h" />
     <ClInclude Include="Core\debug_text.h" />
+    <ClInclude Include="Graphics\decal.h" />
     <ClInclude Include="Core\direct3d.h" />
     <ClInclude Include="Core\display_manager.h" />
     <ClInclude Include="Core\exe_path.h" />
