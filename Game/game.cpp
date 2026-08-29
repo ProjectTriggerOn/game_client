@@ -92,6 +92,8 @@ namespace{
 	Snapshot        g_LatestSnapshot{};
 	AudioEventState g_AudioEventState{};
 
+	AudioHandle g_AmbientLoop{};
+
 	// Append {"id":I,"k":K,"d":D,"me":bool} rows for one team into a bounded
 	// buffer; returns chars written.
 	int AppendRosterTeam(const Snapshot& s, uint8_t team, char* out, int cap)
@@ -176,6 +178,9 @@ void Game_Initialize()
 	g_LastShownKillSeq = 0;
 	g_ScoreboardShown = false;
 	UI::PushScoreboardVisible(false);
+
+	// Not spatialised: the ambient bed is the room, not a point in it.
+	g_AmbientLoop = Audio_PlayLoop(SoundId::AmbientLoop);
 }
 
 bool Game_WantsUICursor()
@@ -569,6 +574,9 @@ void Game_Draw()
 
 void Game_Finalize()
 {
+	Audio_StopLoop(g_AmbientLoop);
+	g_AmbientLoop = AudioHandle{};
+
 	Camera_Finalize();
 	PlayerCamTps_Finalize();
 	PlayerCamFps_Finalize();
