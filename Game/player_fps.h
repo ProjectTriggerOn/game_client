@@ -73,10 +73,9 @@ public:
 	// tickIds in m_InputHistory that RESIM looks up.
 	uint32_t GetClientTick() const { return m_CurrentClientTick; }
 
-	// Recoil accessors: punch = current VISUAL+KICK camera offset (rad);
-	// spread = current aim-cone half-angle (rad). The native crosshair and
-	// debug overlay consume both.
-	void GetRecoilPunch(float& dPitch, float& dYaw) const;
+	// Recoil accessors: spread = current aim-cone half-angle (rad), consumed by
+	// the native crosshair. The camera punch lives in the player_cam_fps
+	// accumulator (PlayerCamFps_GetPunch) — the crosshair reads it from there.
 	float GetSpreadRadians() const;
 	bool IsADS() const;
 
@@ -136,12 +135,17 @@ private:
 	// Alpha decays at frame rate; the kill variant recolors.
 	float m_HitmarkerAlpha = 0.0f;   // 1..0 over HITMARKER_LIFE
 	bool  m_HitmarkerKill  = false;
-	uint8_t m_LastLatchedShotSeq = 0xFF;   // dedup: seqMod of the last latched shot
+	// seqMod is an 8-bit wire value, so 0xFF is a real sequence and can't serve
+	// as a "no latch" sentinel; hence the separate flag.
+	bool    m_HasLatchedShot    = false;
+	uint8_t m_LastLatchedShotSeq = 0;   // dedup: seqMod of the last latched shot
 	// Damage-vignette rising-edge latch on hitByPlayerId.
 	bool m_WasHit = false;
 	// Recoil: client-side prediction, advanced on ConsumeRound,
-	// decayed per frame via PlayerCamFps_DecayPunch, reconciled against the
-	// snapshot in ApplyServerCorrection. punch NEVER touches camera yaw/pitch.
+	// decayed per frame HERE (RecoilAdvance, same exp(-5dt) the server ticks
+	// with) and mirrored into the camera punch accumulator (PlayerCamFps_*
+	// follows the pool's deltas + its own same-rate decay), reconciled against
+	// the snapshot in ApplyServerCorrection. punch NEVER touches camera yaw/pitch.
 	RecoilMath::RecoilState m_Recoil{};
 	bool m_TransitionFiring;
 	uint8_t m_TeamId;

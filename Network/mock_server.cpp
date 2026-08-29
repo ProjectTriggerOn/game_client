@@ -48,6 +48,9 @@ void MockServer::Initialize(INetwork* pNetwork, CollisionWorld* pCollisionWorld)
     m_LastShotResult = LastShotResult::MISS;
     m_LastShotSeqMod = 0;
 
+    // shotKick never decays, so a fresh round needs a clean recoil state.
+    m_PlayerRecoil = RecoilMath::RecoilState{};
+
     // ResetSession routes through here, so this also starts each new round.
     m_MatchState = MatchState::PLAYING;
     m_RedScore = 0;
@@ -173,6 +176,15 @@ void MockServer::Tick()
     // 4. The player's shots, unless a bot killed the player this tick.
     if (playing && (m_PlayerState.stateFlags & NetStateFlags::IS_DEAD) == 0)
         ProcessFiring();
+
+    // 4b. One tick of recoil decay, after ProcessFiring to match the client's
+    // accumulate-then-decay order.
+    RecoilMath::RecoilAdvance(m_PlayerRecoil, LOCAL_PLAYER_TEAM, m_FireCounter,
+                              /*ads=*/false, /*newlyFired=*/false,
+                              static_cast<float>(TICK_DURATION));
+    m_PlayerState.punchPitch    = m_PlayerRecoil.punchPitch;
+    m_PlayerState.punchYaw      = m_PlayerRecoil.punchYaw;
+    m_PlayerState.shotKickPitch = m_PlayerRecoil.shotKickPitch;
 
     // 5. Tick id and input ack
     m_PlayerState.tickId = m_CurrentTick;
@@ -628,18 +640,33 @@ void MockServer::ProcessFiring()
         m_PlayerState.stateFlags |= NetStateFlags::IS_RELOAD_EMPTY;
     }
 
+    // Recoil for this shot (fireCounter already counts it). dt = 0: Tick()
+    // applies the per-tick decay right after.
+    const bool adsShot = (m_PlayerState.stateFlags & NetStateFlags::IS_ADS) != 0;
+    RecoilMath::RecoilAdvance(m_PlayerRecoil, LOCAL_PLAYER_TEAM, m_FireCounter,
+                              adsShot, /*newlyFired=*/true, /*dt=*/0.0f);
+
     DirectX::XMFLOAT3 eyePos = {
         m_PlayerState.position.x,
         m_PlayerState.position.y + 1.5f,
         m_PlayerState.position.z
     };
 
-    // Ray direction from yaw/pitch
-    float cosPitch = cosf(m_PlayerState.pitch);
+    // Bullets follow the punched view the client renders, plus this shot's
+    // deterministic cone offset. Same formula as GameServer::ProcessFiring.
+    float dPitch = 0.0f, dYaw = 0.0f;
+    RecoilMath::RecoilTotalOffsets(m_PlayerRecoil, dPitch, dYaw);
+    const float spread = RecoilMath::RecoilSpreadRadians(
+        LOCAL_PLAYER_TEAM, adsShot, m_PlayerRecoil.bloomDeg, 0.0f);
+    float coneDP = 0.0f, coneDY = 0.0f;
+    RecoilMath::RecoilConeOffset(spread, m_FireCounter, coneDP, coneDY);
+    const float aimYaw   = m_PlayerState.yaw + dYaw + coneDY;
+    const float aimPitch = m_PlayerState.pitch + dPitch + coneDP;
+    float cosPitch = cosf(aimPitch);
     DirectX::XMFLOAT3 rayDir = {
-        sinf(m_PlayerState.yaw) * cosPitch,
-        sinf(m_PlayerState.pitch),
-        cosf(m_PlayerState.yaw) * cosPitch
+        sinf(aimYaw) * cosPitch,
+        sinf(aimPitch),
+        cosf(aimYaw) * cosPitch
     };
 
     // Lag compensation: clamp the reported view tick (same rules as GameServer)
@@ -1036,6 +1063,8 @@ void MockServer::UpdatePlayerRespawn()
     // No stale hitmarker after revival.
     m_LastShotResult = LastShotResult::MISS;
     m_LastShotSeqMod = 0;
+    // shotKick never decays, so pre-death recoil would otherwise skew aim.
+    m_PlayerRecoil = RecoilMath::RecoilState{};
 }
 
 // Mirrors GameServer::GetRewoundPosition. History for tick N is written at the
