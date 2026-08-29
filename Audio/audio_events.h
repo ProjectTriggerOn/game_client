@@ -25,9 +25,18 @@ constexpr uint16_t MAX_CATCHUP_SHOTS = 2;
 constexpr uint16_t FIRE_COUNTER_RESET_THRESHOLD = 256;
 
 constexpr float  FOOTSTEP_SPEED_MIN     = 0.5f;   // m/s below this: standing still
-constexpr float  FOOTSTEP_SPEED_RUN     = 5.0f;   // m/s above this: use the run cadence
+
+// Run-cadence threshold, midway between walk (5.0) and run (8.0) speed. Must
+// not sit ON either: velocity jitter at the boundary would flip the cadence.
+constexpr float  FOOTSTEP_SPEED_RUN     = 6.5f;
+
 constexpr double FOOTSTEP_INTERVAL_WALK = 0.45;   // seconds between steps
 constexpr double FOOTSTEP_INTERVAL_RUN  = 0.30;
+
+// How long the newest snapshot may stay unchanged before time stops advancing,
+// so footsteps of a player frozen mid-run by a stalled stream don't go on
+// forever. Well above one 32 Hz snapshot interval plus jitter.
+constexpr double SNAPSHOT_STALE_SECONDS = 0.5;
 } // namespace AudioEventConfig
 
 struct AudioEventState {
@@ -37,11 +46,18 @@ struct AudioEventState {
     uint32_t       lastShownKillSeq = 0;
     bool           killSeqPrimed    = false;
 
+    // The caller passes the newest snapshot every frame, new or not; an
+    // unchanged tickId means nothing new landed.
+    uint32_t       lastTickId       = 0;
+    bool           tickPrimed       = false;
+    double         staleSeconds     = 0.0;
+
     void Reset();
     void ResetPlayer(uint8_t playerId);
 };
 
-// Returns the number of events written to out[] (never more than maxEvents;
-// the overflow is dropped and logged by the caller).
+// Returns the number of events written to out[] (at most maxEvents); the
+// overflow count goes to outDropped when non-null.
 uint8_t AudioEvents_Derive(AudioEventState& state, const Snapshot& snap,
-                           double elapsed_time, AudioEvent* out, uint8_t maxEvents);
+                           double elapsed_time, AudioEvent* out, uint8_t maxEvents,
+                           uint8_t* outDropped = nullptr);
