@@ -310,6 +310,11 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 	ss << "AUDIO " << (Audio_IsAvailable() ? "on" : "SILENT")
 	   << " voices=" << Audio_ActiveVoiceCount()
 	   << " events=" << Game_LastAudioEventCount() << "\n";
+	// Listener pose fed to the spatialiser (main.cpp's Audio_SetListener); it
+	// should track the camera frame to frame.
+	ss << "AUDIO listener pos=(" << std::fixed << std::setprecision(2)
+	   << g_CameraPosition.x << "," << g_CameraPosition.y << "," << g_CameraPosition.z
+	   << ") front=(" << g_CameraFront.x << "," << g_CameraFront.y << "," << g_CameraFront.z << ")\n";
 
 	g_DebugText->SetText(ss.str().c_str());
 	g_DebugText->Draw();

@@ -27,7 +27,6 @@
 #include "game.h"
 
 #include "audio.h"
-#include "camera.h"
 #include "cube.h"
 #include "fade.h"
 #include "infinite_grid.h"
@@ -58,6 +57,7 @@
 #include "ui_policy.h"
 #include "ui_manager.h"
 #include "display_manager.h"
+#include "player_cam_fps.h"
 
 #include <timeapi.h>
 #pragma comment(lib, "winmm.lib")   // timeBeginPeriod for the frame limiter
@@ -344,11 +344,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 			Scene_Update(elapsed_time);
 
-			// Listener follows the camera.  Must run after Scene_Update so this
-			// frame's sounds are positioned against this frame's view.
+			// After Scene_Update so this frame's sounds use this frame's view. The
+			// FPS camera, not Graphics/camera.cpp, which is never updated in play.
+			// Outside gameplay it is stale, but only 2D sounds play there.
 			{
-				const DirectX::XMFLOAT3& camPos   = Camera_GetPosition();
-				const DirectX::XMFLOAT3& camFront = Camera_GetFront();
+				const DirectX::XMFLOAT3& camPos   = PlayerCamFps_GetPosition();
+				const DirectX::XMFLOAT3& camFront = PlayerCamFps_GetFront();
 				AudioListener listener{ camPos, camFront, DirectX::XMFLOAT3(0.0f, 1.0f, 0.0f) };
 				Audio_SetListener(listener);
 			}
