@@ -35,6 +35,10 @@ float PlayerCamFps_GetSensitivity();
 void PlayerCamFps_AddPunch(float dPitch, float dYaw);
 void PlayerCamFps_DecayPunch(float dt);
 
+// Reads back the rendered punch (pitch positive up, rad); PlayerFps's debug
+// build checks it against the pool.
+void PlayerCamFps_GetPunch(float& punchPitch, float& punchYaw);
+
 
 const DirectX::XMFLOAT4X4& PlayerCamFps_GetViewMatrix();
 const DirectX::XMFLOAT4X4& PlayerCamFps_GetProjectMatrix();

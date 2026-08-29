@@ -75,6 +75,7 @@ public:
 	// debug overlay consume both.
 	void GetRecoilPunch(float& dPitch, float& dYaw) const;
 	float GetSpreadRadians() const;
+	bool IsADS() const;
 
 	// Debug info
 	const char* GetCorrectionMode() const { return m_CorrectionMode; }
