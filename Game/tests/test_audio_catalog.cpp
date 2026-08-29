@@ -1,9 +1,9 @@
 // Standalone unit test for audio_catalog.h (not in the vcxproj):
-//   cl /nologo /std:c++17 /EHsc /W4 /I . /I Audio ^
-//      Game\tests\test_audio_catalog.cpp Audio\audio_catalog.cpp ^
+//   cl /nologo /std:c++17 /EHsc /W4 /I . /I Audio /I Core ^
+//      Game\tests\test_audio_catalog.cpp Audio\audio_catalog.cpp Core\debug_log.cpp ^
 //      /Fe:_test_audio_catalog.exe && _test_audio_catalog.exe
 // Run from the repo root inside a vcvars64 shell.
-//=============================================================================
+// debug_log.cpp is needed because audio_catalog.cpp logs through DebugLog_Printf.
 #include "../../Audio/audio_catalog.h"
 #include <cstdio>
 #include <cstring>
