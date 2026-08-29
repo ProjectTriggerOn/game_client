@@ -163,15 +163,14 @@ void MockServer::Tick()
     if (playing && playerAlive)
         SimulatePhysics();
 
-    // 3b. Advance all bots BEFORE firing (mirrors GameServer's physics-before-
-    // combat order, so a shot at viewTick == m_CurrentTick tests each bot's
-    // post-move live position). Movement + intermittent fire + reload + respawn.
+    // 3b. Bots move before the player's shots resolve (GameServer's order), so a
+    // shot at viewTick == m_CurrentTick tests post-move positions. A bot hit
+    // this tick sets hitByPlayerId, which survives to the broadcast.
+    m_PlayerState.hitByPlayerId = 0xFF;
     if (playing)
         UpdateBots();
 
-    // 4. Clear the local hit marker, then resolve the local player's shots
-    // against every bot. Skip if a bot just killed the player this tick.
-    m_PlayerState.hitByPlayerId = 0xFF;
+    // 4. The player's shots, unless a bot killed the player this tick.
     if (playing && (m_PlayerState.stateFlags & NetStateFlags::IS_DEAD) == 0)
         ProcessFiring();
 
@@ -717,8 +716,6 @@ void MockServer::ProcessFiring()
             ? LastShotResult::HIT_PLAYER
             : LastShotResult::HIT_KILL;
         DamageBot(hitBot, RED_DAMAGE, /*killerId=*/0);  // local player = id 0
-        // Hit marker for local player (carries the bot id it struck)
-        m_PlayerState.hitByPlayerId = static_cast<uint8_t>(hitBot + 1);
     }
 
     // Record the shot result for the local player's snapshot (hitmarker,
@@ -1007,7 +1004,11 @@ void MockServer::BotFireShot(const Bot& shooter, int shooterIndex)
 
     const uint8_t shooterId = static_cast<uint8_t>(shooterIndex + 1);
     if (hitPlayer)
+    {
+        // Drives the player's damage flash.
+        m_PlayerState.hitByPlayerId = shooterId;
         DamagePlayer(BOT_DAMAGE, shooterId);
+    }
     else if (hitBot >= 0)
         DamageBot(hitBot, BOT_DAMAGE, shooterId);
 }
