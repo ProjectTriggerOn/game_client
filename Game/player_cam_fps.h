@@ -31,9 +31,11 @@ float PlayerCamFps_GetSensitivity();
 
 // Recoil punch. AddPunch accumulates a per-shot visual kick
 // (pitch is positive up); DecayPunch advances exponential recovery at
-// frame rate (dt = frame delta). Both fire-rate safe.
+// frame rate (dt = frame delta). decayHz must match the shooter's WeaponSpec
+// decayHz so the rendered camera decays exactly with the recoil pool. Both
+// fire-rate safe.
 void PlayerCamFps_AddPunch(float dPitch, float dYaw);
-void PlayerCamFps_DecayPunch(float dt);
+void PlayerCamFps_DecayPunch(float decayHz, float dt);
 
 // Reads back the rendered punch (pitch positive up, rad); PlayerFps's debug
 // build checks it against the pool.
