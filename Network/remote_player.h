@@ -107,6 +107,7 @@ private:
     RemotePlayerStateMachine* m_StateMachine;
 
     MODEL* m_WeaponModel;
+    MODEL* m_ReticleModel;  // Red-dot quad on the weapon sight, drawn unlit
 };
 
 // Indexed by playerId.

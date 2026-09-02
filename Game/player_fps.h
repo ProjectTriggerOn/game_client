@@ -6,6 +6,7 @@
 #include <DirectXMath.h>
 #include "collision.h"
 #include "collision_world.h"
+#include "model.h"
 #include "model_ani.h"
 #include "mouse.h"
 #include "player_state_machine.h"
@@ -125,6 +126,7 @@ private:
 	double m_RespawnLockTimer;  // >0 = locked out of gameplay input during the respawn fade
 	MODEL_ANI* m_Model;
 	Animator* m_Animator;
+	MODEL* m_ReticleModel;  // Red-dot quad on the weapon sight, drawn unlit
 	PlayerStateMachine* m_StateMachine;
 
 	void RecordInputHistory(const InputCmd& cmd, float worldInputX, float worldInputZ);
