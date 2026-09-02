@@ -147,6 +147,10 @@ private:
 	// follows the pool's deltas + its own same-rate decay), reconciled against
 	// the snapshot in ApplyServerCorrection. punch NEVER touches camera yaw/pitch.
 	RecoilMath::RecoilState m_Recoil{};
+	// Frame-accumulated clock (s) for the recoil decay-suspend window: ConsumeRound
+	// stamps m_Recoil.lastFireTime with it, and decay resumes FIRE_SUSPEND_DECAY_S
+	// later. Frame time on purpose, not the snapshot tick domain.
+	double m_NowSec = 0.0;
 	bool m_TransitionFiring;
 	uint8_t m_TeamId;
 	uint8_t m_Health;

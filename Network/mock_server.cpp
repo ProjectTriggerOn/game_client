@@ -181,7 +181,7 @@ void MockServer::Tick()
     // accumulate-then-decay order.
     RecoilMath::RecoilAdvance(m_PlayerRecoil, LOCAL_PLAYER_TEAM, m_FireCounter,
                               /*ads=*/false, /*newlyFired=*/false,
-                              static_cast<float>(TICK_DURATION));
+                              static_cast<float>(TICK_DURATION), m_ServerTime);
     m_PlayerState.punchPitch    = m_PlayerRecoil.punchPitch;
     m_PlayerState.punchYaw      = m_PlayerRecoil.punchYaw;
     m_PlayerState.shotKickPitch = m_PlayerRecoil.shotKickPitch;
@@ -644,7 +644,7 @@ void MockServer::ProcessFiring()
     // applies the per-tick decay right after.
     const bool adsShot = (m_PlayerState.stateFlags & NetStateFlags::IS_ADS) != 0;
     RecoilMath::RecoilAdvance(m_PlayerRecoil, LOCAL_PLAYER_TEAM, m_FireCounter,
-                              adsShot, /*newlyFired=*/true, /*dt=*/0.0f);
+                              adsShot, /*newlyFired=*/true, /*dt=*/0.0f, m_ServerTime);
 
     DirectX::XMFLOAT3 eyePos = {
         m_PlayerState.position.x,

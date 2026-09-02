@@ -124,6 +124,13 @@ constexpr uint8_t HIT_KILL   = 3;
 namespace RecoilConfig {
 constexpr uint16_t PATTERN_LEN = 30;              // one mag; idx = (fireCounter-1) % 30
 
+  // Punch does not decay while firing (a shot within this many seconds); it
+  // accumulates over the burst and recovers once the trigger is released.
+  constexpr float FIRE_SUSPEND_DECAY_S = 0.25f;
+  // Cap on accumulated visual punch (deg), so a full-mag dump can't point the
+  // camera at the sky.
+  constexpr float PUNCH_MAX_DEG = 12.0f;
+
 struct WeaponSpec {
   float punchPitchDeg;      // per-shot punch rise at full envelope (deg)
   float punchYawDeg;        // per-shot yaw sway amplitude (deg), zigzag sign
