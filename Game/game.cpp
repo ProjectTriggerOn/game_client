@@ -436,6 +436,12 @@ void Game_Draw()
 
 	SkyDome_Draw();
 
+	// Opaque world geometry goes down before the players: anything translucent in
+	// the player pass (the sight reticle) needs the map already in the depth and
+	// colour buffers, or the sky dome shows through it.
+	Cube_SetUVMode(CUBE_UV_PER_FACE);
+	Map_Draw();
+
 	g_PlayerFps->Draw();
 
 	extern RemotePlayer g_RemotePlayers[];
@@ -445,9 +451,6 @@ void Game_Draw()
 		if (g_RemotePlayerActive[i])
 			g_RemotePlayers[i].Draw();
 	}
-
-	Cube_SetUVMode(CUBE_UV_PER_FACE);
-	Map_Draw();
 
 	// Debug draw: collision shapes (F3 toggle)
 	if (isDebugCollision)
