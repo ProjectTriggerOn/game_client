@@ -130,6 +130,9 @@ constexpr uint16_t PATTERN_LEN = 30;              // one mag; idx = (fireCounter
   // Cap on accumulated visual punch (deg), so a full-mag dump can't point the
   // camera at the sky.
   constexpr float PUNCH_MAX_DEG = 12.0f;
+  // Cap on the total aim-cone half-angle (deg), applied after base x moveMult
+  // + bloom, to keep spray controllable.
+  constexpr float SPREAD_MAX_DEG = 1.8f;
 
 struct WeaponSpec {
   float punchPitchDeg;      // per-shot punch rise at full envelope (deg)

@@ -58,7 +58,9 @@ inline float RecoilSpreadRadians(uint8_t teamId, bool ads, float bloomDeg,
     const RecoilConfig::WeaponSpec& w = RecoilConfig::SpecForTeam(teamId);
     const float base = (ads ? w.spreadBaseDegAds : w.spreadBaseDegHip) * kDegToRad;
     const float moveMult = 1.0f + moveFactor * (ads ? 0.3f : 0.5f);
-    return base * moveMult + bloomDeg * kDegToRad;
+    const float total = base * moveMult + bloomDeg * kDegToRad;
+    const float cap   = RecoilConfig::SPREAD_MAX_DEG * kDegToRad;
+    return total > cap ? cap : total;
 }
 
 // Deterministic in-cone offset for one shot: two hashed samples mapped
