@@ -14,5 +14,13 @@ SamplerState samplerState;
 
 float4 main(PS_IN ps_in) : SV_TARGET
 {
-    return tex.Sample(samplerState, ps_in.uv) * diffuse_color; // テクスチャサンプリング
+    float4 color = tex.Sample(samplerState, ps_in.uv) * diffuse_color;
+
+    // Alpha cutout so transparent texels never write depth: Map_Draw() runs after
+    // the player draws, so a depth-writing transparent fragment would hide the map
+    // behind it and show the sky dome through the quad. The sky dome (the only
+    // other ModelDrawUnlit caller) is unaffected: its JPG and tint are fully opaque.
+    clip(color.a - 0.5f);
+
+    return color;
 }
