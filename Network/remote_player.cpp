@@ -1,4 +1,5 @@
 #include "remote_player.h"
+#include "reticle.h"
 #include "shader_3d_ani.h"
 #include "direct3d.h"
 #include <cmath>
@@ -32,6 +33,7 @@ RemotePlayer::RemotePlayer()
     , m_StateMachine(nullptr)
     , m_WeaponModel(nullptr)
     , m_ReticleModel(nullptr)
+    , m_ReticleCenter({ 0.0f, 0.0f, 0.0f })
 {
 }
 
@@ -73,6 +75,8 @@ void RemotePlayer::Initialize(const XMFLOAT3& position)
         ? "resource/model/m4_003_reticle.fbx"
         : "resource/model/ak_002_reticle.fbx";
     m_ReticleModel = ModelLoad(reticlePath, 1.0f);
+    Reticle_Initialize();
+    m_ReticleCenter = Reticle_GetCenter(m_ReticleModel);
 
     m_StateMachine = new RemotePlayerStateMachine();
 }
@@ -159,6 +163,8 @@ void RemotePlayer::SetTeam(uint8_t teamId)
         ? "resource/model/m4_003_reticle.fbx"
         : "resource/model/ak_002_reticle.fbx";
     m_ReticleModel = ModelLoad(reticlePath, 1.0f);
+    Reticle_Initialize();
+    m_ReticleCenter = Reticle_GetCenter(m_ReticleModel);
 }
 
 void RemotePlayer::PushSnapshot(const NetPlayerState& state, double currentTime)
@@ -422,7 +428,7 @@ void RemotePlayer::Draw()
             // Drawn unlit so the red dot stays bright regardless of lighting.
             if (m_ReticleModel)
             {
-                ModelDrawUnlit(m_ReticleModel, weaponWorld);
+                Reticle_Draw(m_ReticleModel, m_ReticleCenter, weaponWorld);
             }
         }
     }

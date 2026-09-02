@@ -43,6 +43,10 @@ vsync         = true    # Present() sync interval 1 vs 0
 fov           = 90.0    # FPS camera VERTICAL field of view, in degrees
 max_fps       = 0       # 0 = uncapped; only has an effect with vsync = false
 
+[weapon]
+# Red-dot size as a multiplier on the sight's reticle quad. Applies live.
+reticle_scale = 2.5
+
 # Each run writes to "<root>/<YYYY-MM-DD_HH-MM-SS>/", one file per category
 # (jump.log, corr.log, ...). A relative root is exe-relative in Release builds.
 [log]
