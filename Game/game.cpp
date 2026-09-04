@@ -440,9 +440,7 @@ void Game_Draw()
 {
 	Sampler_SetFilterAnisotropic();
 
-	// Ambient comes from the loaded map's MapEnv when one is authored.
-	// default.map ships with no env block (visualSize == 0), so fall back to
-	// the historical hardcoded ambient to avoid a visible dark regression.
+	// default.map authors an env block; 0.5 is the fallback for maps without one.
 	if (Map_HasEnvironment()) {
 		Light_SetAmbient(Map_GetAmbient());
 	} else {
@@ -457,9 +455,8 @@ void Game_Draw()
 
 	Camera_SetMatrixToShader(view, proj);
 
-	// Directional light: authored in the .map as the first LIGHT_DIRECTIONAL
-	// record; falls back to the historical straight-down white sun when the
-	// map ships none (default.map has an empty visual section).
+	// The first LIGHT_DIRECTIONAL in the .map; falls back to a straight-down white
+	// sun when the map has none.
 	{
 		XMFLOAT3 sunDir  = { 0.0f, -1.0f, 0.0f };
 		XMFLOAT3 sunColor = { 1.0f, 1.0f, 1.0f };

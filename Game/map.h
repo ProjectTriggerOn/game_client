@@ -47,8 +47,6 @@ void Map_UpdatePointLightsNearCamera(const DirectX::XMFLOAT3& cameraPos);
 // Does NOT touch the .map file on disk.
 void Map_SetLoadedData(const mapio::MapData& d);
 
-// Returns true if the loaded map authored a non-empty environment block.
-// Currently visualSize==0 on default.map (the legacy map ships no env), so
-// callers use this to fall back to the hardcoded in-code defaults. Remove
-// once every shipped map carries an env block.
+// True if the loaded map authored a non-empty environment block; the in-code
+// lighting fallbacks only serve maps without one.
 bool Map_HasEnvironment();
