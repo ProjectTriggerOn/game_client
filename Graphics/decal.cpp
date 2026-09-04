@@ -14,9 +14,8 @@ using namespace DirectX;
 namespace
 {
 	constexpr float DECAL_SIZE = 0.15f;  // square side, world units
-	constexpr float DECAL_LIFT = 0.05f;  // along the normal, anti z-fighting
-	                                     // TEMP raised from 0.01: probing whether the
-	                                     // visual surface sits above the collider face
+	constexpr float DECAL_LIFT_WALL = 0.05f;   // wall cube faces sit a hair outside the collider
+	constexpr float DECAL_LIFT_FLAT = 0.015f;  // floor mesh lies exactly on the collider top
 
 	struct Decal
 	{
@@ -53,10 +52,12 @@ namespace
 
 		const XMMATRIX scaled = w * XMMatrixScaling(DECAL_SIZE, DECAL_SIZE, DECAL_SIZE);
 
+		// The wall lift visibly floats on floors, so they get a smaller one.
+		const float liftAmount = (std::fabs(normal.y) > 0.999f) ? DECAL_LIFT_FLAT : DECAL_LIFT_WALL;
 		const XMMATRIX lift = XMMatrixTranslation(
-			hitPos.x + normal.x * DECAL_LIFT,
-			hitPos.y + normal.y * DECAL_LIFT,
-			hitPos.z + normal.z * DECAL_LIFT);
+			hitPos.x + normal.x * liftAmount,
+			hitPos.y + normal.y * liftAmount,
+			hitPos.z + normal.z * liftAmount);
 
 		XMStoreFloat4x4(&outWorld, scaled * lift);
 	}

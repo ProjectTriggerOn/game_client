@@ -43,12 +43,9 @@ int main()
 	CHECK(Near(floorWorld._13, 0.15f), "t1.z*S at _13 (t1=+Z in row0)");
 	CHECK(Near(floorWorld._12, 0.0f) && Near(floorWorld._33, 0.0f), "normal cross components zero");
 
-	//-------------------------------------------------------------------------
-	// 4. Lift: world._42 = hitPos.y + normal.y * DECAL_LIFT = 0 + 0.05
-	//    (lift raised 0.01 -> 0.05: the visual cube mesh sits a hair above the
-	//    collider face; 0.01 was buried and depth-tested away)
-	//-------------------------------------------------------------------------
-	CHECK(Near(floorWorld._42, 0.05f), "decal lifted 0.05 along +Y (anti z-fight)");
+	// 4. Floor decals get DECAL_LIFT_FLAT = 0.015: the floor mesh lies exactly
+	//    on the collider plane (walls need more lift).
+	CHECK(Near(floorWorld._42, 0.015f), "floor decal lifted 0.015 along +Y");
 	Decal_Finalize();
 
 	std::printf(g_fail ? "\n%d FAILED\n" : "\nALL PASSED\n", g_fail);
