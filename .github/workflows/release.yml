@@ -45,8 +45,11 @@ jobs:
           Copy-Item x64\Release\WebCore.dll        release\bin\
           Copy-Item x64\Release\AppCore.dll        release\bin\
 
-          # --- Config (defaults only; user_settings.toml is written at runtime) ---
-          Copy-Item config\config.toml release\config\
+          # Config defaults, copied by pattern so a new config file ships without
+          # being listed here. user_settings.toml is written at runtime and must
+          # never ship, or an update would clobber saved settings.
+          Get-ChildItem config\*.toml -Exclude user_settings.toml |
+            Copy-Item -Destination release\config\
 
           # Asset tree. Ultralight's engine data is inside it at
           # resource\ultralight\resources (the post-build step mirrors it there).
@@ -81,10 +84,14 @@ jobs:
             'release\bin\vcruntime140.dll',
             'release\bin\vcruntime140_1.dll',
             'release\config\config.toml',
+            'release\config\audio_catalog.toml',
             'release\resource\ultralight\resources\icudt67l.dat',
             'release\resource\ultralight\resources\cacert.pem',
             'release\resource\ui\index.html',
-            'release\resource\shader'
+            'release\resource\shader',
+            # Audio degrades to silence rather than failing, so without this entry
+            # (and audio_catalog.toml above) a mute build would still ship.
+            'release\resource\audio\weapons\fire_001.wav'
           )
           $missing = $required | Where-Object { -not (Test-Path -LiteralPath $_) }
           if ($missing) {
