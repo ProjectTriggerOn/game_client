@@ -11,6 +11,7 @@
 #include "mouse.h"
 #include "player_state_machine.h"
 #include "net_common.h"
+#include "../Network/recoil_math.h"
 
 // One tick of input and the physics state it produced, kept for re-simulation.
 struct InputHistoryEntry
@@ -40,7 +41,10 @@ public:
 	const DirectX::XMFLOAT3& GetFront() const;
 
 	void ApplyServerCorrection(const NetPlayerState& serverState);
-	
+	// Hitmarker latch from the snapshot's lastShot* pair. Call right after
+	// ApplyServerCorrection.
+	void ApplyLastShot(const Snapshot& snap);
+
 	AABB GetAABB() const;
 	Capsule GetCapsule() const;
 
@@ -69,6 +73,16 @@ public:
 	// InputProducer stamps outgoing cmd.tickId with this so it matches the
 	// tickIds in m_InputHistory that RESIM looks up.
 	uint32_t GetClientTick() const { return m_CurrentClientTick; }
+
+	// Recoil accessors: spread = current aim-cone half-angle (rad), consumed by
+	// the native crosshair. The camera punch lives in the player_cam_fps
+	// accumulator (PlayerCamFps_GetPunch) — the crosshair reads it from there.
+	float GetSpreadRadians() const;
+	bool IsADS() const;
+
+	// Hitmarker state for the native 2D pass.
+	float GetHitmarkerAlpha() const { return m_HitmarkerAlpha; }
+	bool  GetHitmarkerKill()  const { return m_HitmarkerKill; }
 
 	// Debug info
 	const char* GetCorrectionMode() const { return m_CorrectionMode; }
@@ -118,6 +132,26 @@ private:
 	double m_WeaponRPM;
 	double m_FireTimer;
 	int m_FireCounter;
+	// Hitmarker, latched from the snapshot's lastShot* pair (see ApplyLastShot).
+	// Alpha decays at frame rate; the kill variant recolors.
+	float m_HitmarkerAlpha = 0.0f;   // 1..0 over HITMARKER_LIFE
+	bool  m_HitmarkerKill  = false;
+	// seqMod is an 8-bit wire value, so 0xFF is a real sequence and can't serve
+	// as a "no latch" sentinel; hence the separate flag.
+	bool    m_HasLatchedShot    = false;
+	uint8_t m_LastLatchedShotSeq = 0;   // dedup: seqMod of the last latched shot
+	// Damage-vignette rising-edge latch on hitByPlayerId.
+	bool m_WasHit = false;
+	// Recoil: client-side prediction, advanced on ConsumeRound,
+	// decayed per frame HERE (RecoilAdvance, same exp(-decayHz*dt) the server
+	// ticks with) and mirrored into the camera punch accumulator (PlayerCamFps_*
+	// follows the pool's deltas + its own same-rate decay), reconciled against
+	// the snapshot in ApplyServerCorrection. punch NEVER touches camera yaw/pitch.
+	RecoilMath::RecoilState m_Recoil{};
+	// Frame-accumulated clock (s) for the recoil decay-suspend window: ConsumeRound
+	// stamps m_Recoil.lastFireTime with it, and decay resumes FIRE_SUSPEND_DECAY_S
+	// later. Frame time on purpose, not the snapshot tick domain.
+	double m_NowSec = 0.0;
 	bool m_TransitionFiring;
 	uint8_t m_TeamId;
 	uint8_t m_Health;

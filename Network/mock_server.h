@@ -5,6 +5,7 @@
 
 #include "net_common.h"
 #include "collision_world.h"
+#include "recoil_math.h"
 
 class INetwork;
 
@@ -127,6 +128,15 @@ private:
     // are kept here.
     double   m_FireTimer = 0.0;
     double   m_PlayerRespawnTimer = 0.0;  // counts down while the player IS_DEAD
+
+    // Mirrors GameServer::PlayerData.recoil: advanced per shot in ProcessFiring,
+    // decayed per tick, copied into m_PlayerState for the snapshot.
+    RecoilMath::RecoilState m_PlayerRecoil{};
+
+    // Snapshot.lastShot* (hitmarker), held until the next shot; the client
+    // dedups by seqMod.
+    uint8_t m_LastShotResult = LastShotResult::MISS;
+    uint8_t m_LastShotSeqMod = 0;
 
     // Match and scoring state, broadcast in every snapshot.
     uint8_t  m_MatchState = MatchState::PLAYING;

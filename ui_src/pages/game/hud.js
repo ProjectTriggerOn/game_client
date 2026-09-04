@@ -78,6 +78,19 @@
         if (sb) sb.classList.toggle('hidden', !v);
     };
 
+    // Damage vignette: C++ pulses GameHUD.onDamage; the CSS transition owns the
+    // fade. Looked up on every pulse because hud.js loads before router.js
+    // injects the markup.
+    let vignetteTimer = 0;
+    window.GameHUD = window.GameHUD || {};
+    GameHUD.onDamage = () => {
+      const vignette = document.getElementById('damage-vignette');
+      if (!vignette) return;
+      vignette.classList.add('flash');
+      clearTimeout(vignetteTimer);
+      vignetteTimer = setTimeout(() => vignette.classList.remove('flash'), 40);
+    };
+
     function onEnter() { console.log('[PageHud] enter'); }
     function onExit()  { console.log('[PageHud] exit'); }
 

@@ -44,6 +44,11 @@ void MockServer::Initialize(INetwork* pNetwork, CollisionWorld* pCollisionWorld)
     m_LastInputCmd = {};
 
     m_FireTimer = 0.0;
+    m_LastShotResult = LastShotResult::MISS;
+    m_LastShotSeqMod = 0;
+
+    // shotKick never decays, so a fresh round needs a clean recoil state.
+    m_PlayerRecoil = RecoilMath::RecoilState{};
 
     // ResetSession routes through here, so this also starts each new round.
     m_MatchState = MatchState::PLAYING;
@@ -160,17 +165,25 @@ void MockServer::Tick()
     if (playing && playerAlive)
         SimulatePhysics();
 
-    // 3b. Advance all bots BEFORE firing (mirrors GameServer's physics-before-
-    // combat order, so a shot at viewTick == m_CurrentTick tests each bot's
-    // post-move live position). Movement + intermittent fire + reload + respawn.
+    // 3b. Bots move before the player's shots resolve (GameServer's order), so a
+    // shot at viewTick == m_CurrentTick tests post-move positions. A bot hit
+    // this tick sets hitByPlayerId, which survives to the broadcast.
+    m_PlayerState.hitByPlayerId = 0xFF;
     if (playing)
         UpdateBots();
 
-    // 4. Clear the local hit marker, then resolve the local player's shots
-    // against every bot. Skip if a bot just killed the player this tick.
-    m_PlayerState.hitByPlayerId = 0xFF;
+    // 4. The player's shots, unless a bot killed the player this tick.
     if (playing && (m_PlayerState.stateFlags & NetStateFlags::IS_DEAD) == 0)
         ProcessFiring();
+
+    // 4b. One tick of recoil decay, after ProcessFiring to match the client's
+    // accumulate-then-decay order.
+    RecoilMath::RecoilAdvance(m_PlayerRecoil, LOCAL_PLAYER_TEAM, m_PlayerState.fireCounter,
+                              /*ads=*/false, /*newlyFired=*/false,
+                              static_cast<float>(TICK_DURATION), m_ServerTime);
+    m_PlayerState.punchPitch    = m_PlayerRecoil.punchPitch;
+    m_PlayerState.punchYaw      = m_PlayerRecoil.punchYaw;
+    m_PlayerState.shotKickPitch = m_PlayerRecoil.shotKickPitch;
 
     // 5. Tick id and input ack
     m_PlayerState.tickId = m_CurrentTick;
@@ -623,18 +636,33 @@ void MockServer::ProcessFiring()
         m_PlayerState.stateFlags |= NetStateFlags::IS_RELOAD_EMPTY;
     }
 
+    // Recoil for this shot (fireCounter already counts it). dt = 0: Tick()
+    // applies the per-tick decay right after.
+    const bool adsShot = (m_PlayerState.stateFlags & NetStateFlags::IS_ADS) != 0;
+    RecoilMath::RecoilAdvance(m_PlayerRecoil, LOCAL_PLAYER_TEAM, m_PlayerState.fireCounter,
+                              adsShot, /*newlyFired=*/true, /*dt=*/0.0f, m_ServerTime);
+
     DirectX::XMFLOAT3 eyePos = {
         m_PlayerState.position.x,
         m_PlayerState.position.y + 1.5f,
         m_PlayerState.position.z
     };
 
-    // Ray direction from yaw/pitch
-    float cosPitch = cosf(m_PlayerState.pitch);
+    // Bullets follow the punched view the client renders, plus this shot's
+    // deterministic cone offset. Same formula as GameServer::ProcessFiring.
+    float dPitch = 0.0f, dYaw = 0.0f;
+    RecoilMath::RecoilTotalOffsets(m_PlayerRecoil, dPitch, dYaw);
+    const float spread = RecoilMath::RecoilSpreadRadians(
+        LOCAL_PLAYER_TEAM, adsShot, m_PlayerRecoil.bloomDeg, 0.0f);
+    float coneDP = 0.0f, coneDY = 0.0f;
+    RecoilMath::RecoilConeOffset(spread, m_PlayerState.fireCounter, coneDP, coneDY);
+    const float aimYaw   = m_PlayerState.yaw + dYaw + coneDY;
+    const float aimPitch = m_PlayerState.pitch + dPitch + coneDP;
+    float cosPitch = cosf(aimPitch);
     DirectX::XMFLOAT3 rayDir = {
-        sinf(m_PlayerState.yaw) * cosPitch,
-        sinf(m_PlayerState.pitch),
-        cosf(m_PlayerState.yaw) * cosPitch
+        sinf(aimYaw) * cosPitch,
+        sinf(aimPitch),
+        cosf(aimYaw) * cosPitch
     };
 
     // Lag compensation: clamp the reported view tick (same rules as GameServer)
@@ -705,10 +733,22 @@ void MockServer::ProcessFiring()
 
     if (hitBot >= 0)
     {
+        // Hitmarker: kill if the target can't survive RED_DAMAGE (DamageBot
+        // kills when health <= dmg).
+        m_LastShotResult = (m_Bots[hitBot].state.health > RED_DAMAGE)
+            ? LastShotResult::HIT_PLAYER
+            : LastShotResult::HIT_KILL;
         DamageBot(hitBot, RED_DAMAGE, /*killerId=*/0);  // local player = id 0
-        // Hit marker for local player (carries the bot id it struck)
-        m_PlayerState.hitByPlayerId = static_cast<uint8_t>(hitBot + 1);
     }
+
+    // Record the shot result for the local player's snapshot (hitmarker,
+    // client side) — mirrors GameServer::ProcessFiring's tail. HIT_PLAYER /
+    // HIT_KILL were already written in the hit branch above; here we only
+    // stamp MISS on a clean whiff, so the kill marker is never clobbered.
+    // seqMod dedups the cross-tick persistent result on the client.
+    if (hitBot < 0)
+        m_LastShotResult = LastShotResult::MISS;
+    m_LastShotSeqMod = static_cast<uint8_t>(m_PlayerState.fireCounter & 0xFFu);
 }
 
 // Bot motion: a sinusoid along X around a fixed base. RespawnBot uses PACE_W to
@@ -975,7 +1015,11 @@ void MockServer::BotFireShot(const Bot& shooter, int shooterIndex)
 
     const uint8_t shooterId = static_cast<uint8_t>(shooterIndex + 1);
     if (hitPlayer)
+    {
+        // Drives the player's damage flash.
+        m_PlayerState.hitByPlayerId = shooterId;
         DamagePlayer(BOT_DAMAGE, shooterId);
+    }
     else if (hitBot >= 0)
         DamageBot(hitBot, BOT_DAMAGE, shooterId);
 }
@@ -1000,6 +1044,11 @@ void MockServer::UpdatePlayerRespawn()
     m_ReloadTimer = 0.0;
     m_FireTimer = 0.0;
     m_PrevButtons = 0;  // reset edge detection across respawn
+    // No stale hitmarker after revival.
+    m_LastShotResult = LastShotResult::MISS;
+    m_LastShotSeqMod = 0;
+    // shotKick never decays, so pre-death recoil would otherwise skew aim.
+    m_PlayerRecoil = RecoilMath::RecoilState{};
 }
 
 // Mirrors GameServer::GetRewoundPosition. History for tick N is written at the
@@ -1072,6 +1121,9 @@ void MockServer::BroadcastSnapshot()
     snapshot.localPlayer = m_PlayerState;
     snapshot.localPlayerId = 0;
     snapshot.localPlayerTeam = LOCAL_PLAYER_TEAM;
+    // The recipient's own latest shot, for the hitmarker.
+    snapshot.lastShotResult = m_LastShotResult;
+    snapshot.lastShotSeqMod = m_LastShotSeqMod;
 
     snapshot.matchState         = m_MatchState;
     snapshot.winningTeam        = m_WinningTeam;

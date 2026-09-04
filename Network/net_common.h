@@ -59,7 +59,12 @@ struct NetPlayerState {
   uint8_t  ammoReserve;            // Reserve ammo (0-90)
   uint16_t kills;                  // Score: kills by this player
   uint16_t deaths;                 // Score: times this player died
-  uint8_t  pad[2];                 // pad to 4-byte alignment (size 56)
+  uint8_t  pad[2];                 // pad to 4-byte alignment (end of the original 56 bytes)
+  // Recoil, after the original 56 bytes so earlier wire offsets stay fixed.
+  // Integrated by the server; the client predicts and reconciles against it.
+  float punchPitch;                // visual punch (rad, decays to 0)
+  float punchYaw;                  // visual punch yaw (rad, decays to 0)
+  float shotKickPitch;             // accumulated real kick (rad, tiny)
 };
 
 static constexpr uint8_t MAX_PLAYERS = 10; // RED 5 + BLUE 5
@@ -103,6 +108,73 @@ namespace PlayerTeam {
 constexpr uint8_t RED  = 0;
 constexpr uint8_t BLUE = 1;
 } // namespace PlayerTeam
+
+// Snapshot.lastShotResult
+namespace LastShotResult {
+constexpr uint8_t MISS       = 0;
+constexpr uint8_t HIT_WALL   = 1;  // no visual (no decals)
+constexpr uint8_t HIT_PLAYER = 2;
+constexpr uint8_t HIT_KILL   = 3;
+} // namespace LastShotResult
+
+// Recoil model. Mirrored in game_server; keep in sync. No RNG: fireCounter
+// alone drives the pattern. Punch is visual and decays to zero; shotKick is
+// the small real trajectory change; bloom (spread growth) is the main
+// trajectory control.
+namespace RecoilConfig {
+constexpr uint16_t PATTERN_LEN = 30;              // one mag; idx = (fireCounter-1) % 30
+
+  // Punch does not decay while firing (a shot within this many seconds); it
+  // accumulates over the burst and recovers once the trigger is released.
+  constexpr float FIRE_SUSPEND_DECAY_S = 0.25f;
+  // Cap on accumulated visual punch (deg), so a full-mag dump can't point the
+  // camera at the sky.
+  constexpr float PUNCH_MAX_DEG = 12.0f;
+  // Cap on the total aim-cone half-angle (deg), applied after base x moveMult
+  // + bloom, to keep spray controllable.
+  constexpr float SPREAD_MAX_DEG = 1.8f;
+
+struct WeaponSpec {
+  float punchPitchDeg;      // per-shot punch rise at full envelope (deg)
+  float punchYawDeg;        // per-shot yaw sway amplitude (deg), zigzag sign
+  float realKickPitchDeg;   // real (non-decaying) kick per shot (deg)
+  float spreadBaseDegHip;   // starting cone half-angle HIP (deg)
+  float spreadBaseDegAds;   // starting cone half-angle ADS (deg)
+  float bloomPerShotDeg;    // spread growth per shot (deg)
+  float bloomMaxDeg;        // spread growth cap (deg)
+  float decayHz;            // punch/bloom exponential decay rate (1/s)
+  float adsPunchScale;      // punch scale while ADS (0.8 = steadier)
+};
+
+// RED: heavy rifle, big punch, 600 RPM (matches RED_RPM/RED_DAMAGE)
+constexpr WeaponSpec RED_SPEC{
+    /*punchPitchDeg    */ 1.6f,
+    /*punchYawDeg      */ 0.20f,
+    /*realKickPitchDeg */ 0.05f,
+    /*spreadBaseDegHip */ 1.2f,
+    /*spreadBaseDegAds */ 0.2f,
+    /*bloomPerShotDeg  */ 0.15f,
+    /*bloomMaxDeg      */ 1.5f,
+    /*decayHz          */ 4.0f,
+    /*adsPunchScale    */ 0.8f,
+};
+// BLUE: light rifle, smaller punch, 800 RPM (matches BLUE_RPM/BLUE_DAMAGE)
+constexpr WeaponSpec BLUE_SPEC{
+    /*punchPitchDeg    */ 1.1f,
+    /*punchYawDeg      */ 0.15f,
+    /*realKickPitchDeg */ 0.03f,
+    /*spreadBaseDegHip */ 1.2f,
+    /*spreadBaseDegAds */ 0.2f,
+    /*bloomPerShotDeg  */ 0.15f,
+    /*bloomMaxDeg      */ 1.5f,
+    /*decayHz          */ 4.0f,
+    /*adsPunchScale    */ 0.8f,
+};
+
+constexpr const WeaponSpec& SpecForTeam(uint8_t teamId) {
+  return (teamId == PlayerTeam::RED) ? RED_SPEC : BLUE_SPEC;
+}
+} // namespace RecoilConfig
 
 // Must match exactly between client prediction and the server.
 namespace PhysicsConfig {
@@ -148,9 +220,11 @@ struct Snapshot {
   uint16_t redScore;                                // RED team total kills
   uint16_t blueScore;                               // BLUE team total kills
   float matchTimeRemaining;                         // Seconds left in match (clamps at 0)
-  uint32_t latestKillSeq;                           // Total kills so far (kill-feed seq)
-  uint8_t winningTeam;                              // PlayerTeam/MatchTeam (NONE while playing)
-  uint8_t padding_snap[3];                          // Alignment
+  uint32_t latestKillSeq;                          // Total kills so far (kill-feed seq)
+  uint8_t winningTeam;                             // PlayerTeam/MatchTeam (NONE while playing)
+  uint8_t lastShotResult;                          // LastShotResult of this player's latest shot
+  uint8_t lastShotSeqMod;                          // fireCounter & 0xFF when that shot resolved
+  uint8_t padding_snap[1];                         // alignment
   KillFeedEntry recentKills[KILL_FEED_SIZE];        // Kill-event ring (newest = seq-1)
   RemotePlayerEntry remotePlayers[MAX_PLAYERS - 1]; // Other players' states
 };
@@ -175,11 +249,12 @@ struct NetworkDebugInfo {
 // Wire size guards. If one fires, the layout changed and the server must change too.
 static_assert(sizeof(InputCmd) == 32,
               "InputCmd size changed - update network serialization");
-static_assert(sizeof(NetPlayerState) == 56,
+static_assert(sizeof(NetPlayerState) == 68,
               "NetPlayerState size changed - update network serialization");
-static_assert(sizeof(RemotePlayerEntry) == 60,
+static_assert(sizeof(RemotePlayerEntry) == 72,
               "RemotePlayerEntry size changed - update network serialization");
-// Snapshot scales with MAX_PLAYERS; this guards that the 124-byte header layout
-// and the RemotePlayerEntry array stay wire-compatible (no padding drift).
-static_assert(sizeof(Snapshot) == 124 + 60 * (MAX_PLAYERS - 1),
+// 136-byte header (100 through latestKillSeq, 4 for winningTeam..padding_snap,
+// 32 kill ring) + the RemotePlayerEntry array. 136 + 72*9 = 784 keeps the
+// 8-byte alignment that double serverTime needs.
+static_assert(sizeof(Snapshot) == 136 + 72 * (MAX_PLAYERS - 1),
               "Snapshot layout changed - update network serialization");
