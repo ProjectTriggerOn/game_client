@@ -30,28 +30,25 @@ int main()
 	CHECK(Near(slot1._41, 1.0f), "slot 1 holds write #1");
 	Decal_Finalize();
 
-	//-------------------------------------------------------------------------
-	// 3. Basis orientation (floor decal, normal +Y): axes packed as COLUMNS
-	//    (matches the working camera path; row packing flips the quad's front
-	//    face into the surface and CULL_BACK discards it).
+	// 3. Basis orientation (floor decal, normal +Y): axes are packed as ROWS
+	//    because the pipeline reads basis axes from matrix rows.
 	//    For n=(0,1,0): t1=cross(up,n)=(0,0,1), t2=cross(n,t1)=(1,0,0).
-	//    Column packing, scaled by DECAL_SIZE: column0=t1*S=(0,0,0.15),
-	//    column1=t2*S=(0.15,0,0), column2=n*S=(0,0.15,0) — i.e. in XMFLOAT4X4
-	//    storage: _11=0,_12=0.15,_13=0 / _21=0,_22=0,_23=0.15 /
-	//    _31=0.15,_32=0,_33=0. The +Y normal appears at _23=0.15.
-	//-------------------------------------------------------------------------
+	//    Scaled by DECAL_SIZE: row0=t1*S=(0,0,0.15), row1=t2*S=(0.15,0,0),
+	//    row2=n*S=(0,0.15,0), so the +Y normal appears at _32=0.15.
 	Decal_Initialize();
 	Decal_Create({ 5.0f, 0.0f, 5.0f }, { 0.0f, 1.0f, 0.0f });
 	const XMFLOAT4X4 floorWorld = Decal_DebugGetWorldMatrix(0);
-	CHECK(Near(floorWorld._23, 0.15f), "normal +Y*S lands at _23 (column-packed)");
-	CHECK(Near(floorWorld._12, 0.15f), "t2.x*S at _12 (t2=+X in column1)");
-	CHECK(Near(floorWorld._31, 0.15f), "t1.z*S at _31 (t1=+Z in column0)");
-	CHECK(Near(floorWorld._13, 0.0f) && Near(floorWorld._33, 0.0f), "normal z components zero");
+	CHECK(Near(floorWorld._32, 0.15f), "normal +Y*S lands at _32 (row-packed)");
+	CHECK(Near(floorWorld._21, 0.15f), "t2.x*S at _21 (t2=+X in row1)");
+	CHECK(Near(floorWorld._13, 0.15f), "t1.z*S at _13 (t1=+Z in row0)");
+	CHECK(Near(floorWorld._12, 0.0f) && Near(floorWorld._33, 0.0f), "normal cross components zero");
 
 	//-------------------------------------------------------------------------
-	// 4. Lift: world._42 = hitPos.y + normal.y * DECAL_LIFT = 0 + 0.01
+	// 4. Lift: world._42 = hitPos.y + normal.y * DECAL_LIFT = 0 + 0.05
+	//    (lift raised 0.01 -> 0.05: the visual cube mesh sits a hair above the
+	//    collider face; 0.01 was buried and depth-tested away)
 	//-------------------------------------------------------------------------
-	CHECK(Near(floorWorld._42, 0.01f), "decal lifted 0.01 along +Y (anti z-fight)");
+	CHECK(Near(floorWorld._42, 0.05f), "decal lifted 0.05 along +Y (anti z-fight)");
 	Decal_Finalize();
 
 	std::printf(g_fail ? "\n%d FAILED\n" : "\nALL PASSED\n", g_fail);
