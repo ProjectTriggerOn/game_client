@@ -1,4 +1,5 @@
 #include "remote_player.h"
+#include "reticle.h"
 #include "shader_3d_ani.h"
 #include "direct3d.h"
 #include <cmath>
@@ -31,6 +32,8 @@ RemotePlayer::RemotePlayer()
     , m_Animator(nullptr)
     , m_StateMachine(nullptr)
     , m_WeaponModel(nullptr)
+    , m_ReticleModel(nullptr)
+    , m_ReticleCenter({ 0.0f, 0.0f, 0.0f })
 {
 }
 
@@ -68,6 +71,13 @@ void RemotePlayer::Initialize(const XMFLOAT3& position)
         : "resource/model/ak_002.fbx";
     m_WeaponModel = ModelLoad(weaponPath, 1.0f);
 
+    const char* reticlePath = (m_TeamId == PlayerTeam::BLUE)
+        ? "resource/model/m4_003_reticle.fbx"
+        : "resource/model/ak_002_reticle.fbx";
+    m_ReticleModel = ModelLoad(reticlePath, 1.0f);
+    Reticle_Initialize();
+    m_ReticleCenter = Reticle_GetCenter(m_ReticleModel);
+
     m_StateMachine = new RemotePlayerStateMachine();
 }
 
@@ -98,6 +108,12 @@ void RemotePlayer::Finalize()
     {
         ModelRelease(m_WeaponModel);
         m_WeaponModel = nullptr;
+    }
+
+    if (m_ReticleModel)
+    {
+        ModelRelease(m_ReticleModel);
+        m_ReticleModel = nullptr;
     }
 }
 
@@ -133,10 +149,22 @@ void RemotePlayer::SetTeam(uint8_t teamId)
         ModelRelease(m_WeaponModel);
         m_WeaponModel = nullptr;
     }
+    if (m_ReticleModel)
+    {
+        ModelRelease(m_ReticleModel);
+        m_ReticleModel = nullptr;
+    }
     const char* weaponPath = (m_TeamId == PlayerTeam::BLUE)
         ? "resource/model/m4_003.fbx"
         : "resource/model/ak_002.fbx";
     m_WeaponModel = ModelLoad(weaponPath, 1.0f);
+
+    const char* reticlePath = (m_TeamId == PlayerTeam::BLUE)
+        ? "resource/model/m4_003_reticle.fbx"
+        : "resource/model/ak_002_reticle.fbx";
+    m_ReticleModel = ModelLoad(reticlePath, 1.0f);
+    Reticle_Initialize();
+    m_ReticleCenter = Reticle_GetCenter(m_ReticleModel);
 }
 
 void RemotePlayer::PushSnapshot(const NetPlayerState& state, double currentTime)
@@ -396,6 +424,12 @@ void RemotePlayer::Draw()
 
             XMMATRIX weaponWorld = offset * postRot * weaponBone * preRot * world;
             ModelDraw(m_WeaponModel, weaponWorld);
+
+            // Drawn unlit so the red dot stays bright regardless of lighting.
+            if (m_ReticleModel)
+            {
+                Reticle_Draw(m_ReticleModel, m_ReticleCenter, weaponWorld);
+            }
         }
     }
 }
