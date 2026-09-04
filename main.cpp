@@ -57,6 +57,7 @@
 #include "ui_policy.h"
 #include "ui_manager.h"
 #include "display_manager.h"
+#include "player_cam_fps.h"
 
 #include <timeapi.h>
 #pragma comment(lib, "winmm.lib")   // timeBeginPeriod for the frame limiter
@@ -145,7 +146,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 	MSLogger_Initialize(hWnd);
 
-	InitAudio();
+	Audio_Initialize();
 
 	Shader_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
@@ -337,7 +338,21 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			// Every scene, every frame.
 			UI::ProcessInput();
 
+			// Before Scene_Update, so last frame's finished one-shots don't count
+			// against the voice budget while this frame's sounds are allocated.
+			Audio_BeginFrame();
+
 			Scene_Update(elapsed_time);
+
+			// After Scene_Update so this frame's sounds use this frame's view. The
+			// FPS camera, not Graphics/camera.cpp, which is never updated in play.
+			// Outside gameplay it is stale, but only 2D sounds play there.
+			{
+				const DirectX::XMFLOAT3& camPos   = PlayerCamFps_GetPosition();
+				const DirectX::XMFLOAT3& camFront = PlayerCamFps_GetFront();
+				AudioListener listener{ camPos, camFront, DirectX::XMFLOAT3(0.0f, 1.0f, 0.0f) };
+				Audio_SetListener(listener);
+			}
 
 			// The sole owners of cursor state and UI input level/page. After
 			// Scene_Update so this frame's state changes are seen.
@@ -450,6 +465,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	Cube_Finalize();
 
 	Scene_Finalize();
+
+	Audio_Finalize();
 
 	// Leave exclusive fullscreen + release DXGI enum before Direct3D_Finalize.
 	Display::Finalize();

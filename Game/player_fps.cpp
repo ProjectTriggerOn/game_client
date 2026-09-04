@@ -1,6 +1,7 @@
 #include "player_fps.h"
 #include "player_cam_fps.h"
 #include "animator.h"
+#include "audio.h"
 #include "key_logger.h"
 #include "cube.h"
 #include "debug_log.h"
@@ -170,8 +171,16 @@ void PlayerFps::ConsumeRound()
 	m_Ammo--;
 	m_FireCounter++;
 
+	// Predicted locally so the shot is heard without a round trip.
+	Audio_PlayOneShot(SoundId::WeaponFire);
+
 	if (m_Ammo == 0 && m_AmmoReserve > 0)
+	{
 		m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+		// The auto-reload starts now, so its "empty" cue plays with the shot that
+		// emptied the mag, as on the manual R path.
+		Audio_PlayOneShot(SoundId::WeaponReloadEmpty);
+	}
 }
 
 void PlayerFps::Update(double elapsed_time)
@@ -284,6 +293,9 @@ void PlayerFps::Update(double elapsed_time)
 	     ws != WeaponState::ADS && ws != WeaponState::ADS_FIRING) ||
 	    (isRightTrigger && isReloading))
 	{
+		// Still true while ADS_IN plays out (the button is held), so play the sound
+		// only on the actual state change. 2D like every local-player sound.
+		if (ws != WeaponState::ADS_IN) Audio_PlayOneShot(SoundId::AdsIn);
 		m_StateMachine->SetWeaponState(WeaponState::ADS_IN);
 	}
 
@@ -292,7 +304,9 @@ void PlayerFps::Update(double elapsed_time)
 		 m_StateMachine->GetWeaponState() == WeaponState::ADS_IN ||
 		 m_StateMachine->GetWeaponState() == WeaponState::ADS_FIRING))
 	{
-		// Exit ADS — transition fire (additive) will keep firing if left is held
+		// Transition fire keeps firing if left is held. No edge guard needed: the
+		// transition leaves all three states, so this can't re-enter from ADS_OUT.
+		Audio_PlayOneShot(SoundId::AdsOut);
 		m_StateMachine->SetWeaponState(WeaponState::ADS_OUT);
 	}
 
@@ -326,14 +340,17 @@ void PlayerFps::Update(double elapsed_time)
 	if (isPressingLeft && m_StateMachine->GetWeaponState() == WeaponState::ADS)
 	{
 		if (m_Ammo > 0) {
-			// First shot on press
 			m_StateMachine->SetWeaponState(WeaponState::ADS_FIRING);
 			m_FireTimer = 0.0;
 			ConsumeRound();   // may immediately override *_FIRING with the empty reload
 		} else if (m_AmmoReserve > 0) {
-			// Fallback: only reachable if the mag was zeroed from outside a shot
-			// (e.g. an ammo sync), since ConsumeRound auto-reloads on the last round.
+			// Only reachable if the mag was zeroed outside a shot (e.g. an ammo
+			// sync); ConsumeRound auto-reloads on the last round.
 			m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+		} else if (MSLogger_IsTrigger(MBT_LEFT)) {
+			// Completely dry. This branch changes no state, so gate on the press
+			// edge or a held trigger would click every frame.
+			Audio_PlayOneShot(SoundId::WeaponFireEmpty);
 		}
 	}
 
@@ -364,21 +381,23 @@ void PlayerFps::Update(double elapsed_time)
 	if (isPressingLeft && m_StateMachine->GetWeaponState() == WeaponState::HIP)
 	{
 		if (m_Ammo > 0) {
-			// First shot on press
 			m_StateMachine->SetWeaponState(WeaponState::HIP_FIRING);
 			m_FireTimer = 0.0;
 			ConsumeRound();   // may immediately override *_FIRING with the empty reload
 		} else if (m_AmmoReserve > 0) {
-			// Fallback: only reachable if the mag was zeroed from outside a shot
-			// (e.g. an ammo sync), since ConsumeRound auto-reloads on the last round.
+			// Only reachable if the mag was zeroed outside a shot (e.g. an ammo
+			// sync); ConsumeRound auto-reloads on the last round.
 			m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
+		} else if (MSLogger_IsTrigger(MBT_LEFT)) {
+			// Completely dry. This branch changes no state, so gate on the press
+			// edge or a held trigger would click every frame.
+			Audio_PlayOneShot(SoundId::WeaponFireEmpty);
 		}
 	}
 
 	if (m_StateMachine->GetWeaponState() == WeaponState::HIP_FIRING)
 	{
 		if (isPressingLeft) {
-			// Full-auto: accumulate timer and fire at RPM interval
 			m_FireTimer += frameDt;
 			const double fireInterval = 60.0 / m_WeaponRPM;
 			if (m_FireTimer >= fireInterval) {
@@ -386,8 +405,8 @@ void PlayerFps::Update(double elapsed_time)
 				m_Animator->SetSameAniOverlapAllow(true);
 				if (m_Ammo > 0) { ConsumeRound(); }
 				else if (m_AmmoReserve > 0) {
-					// Fallback: only reachable if the mag was zeroed from outside
-					// a shot (e.g. an ammo sync), since ConsumeRound auto-reloads.
+					// Only reachable if the mag was zeroed outside a shot (e.g. an
+					// ammo sync); ConsumeRound auto-reloads on the last round.
 					m_StateMachine->SetWeaponState(WeaponState::RELOADING_OUT_OF_AMMO);
 				}
 			}
@@ -404,6 +423,8 @@ void PlayerFps::Update(double elapsed_time)
 			WeaponState nextReload = (m_Ammo == 0)
 				? WeaponState::RELOADING_OUT_OF_AMMO
 				: WeaponState::RELOADING;
+			Audio_PlayOneShot(m_Ammo == 0 ? SoundId::WeaponReloadEmpty
+			                              : SoundId::WeaponReload);
 			m_StateMachine->SetWeaponState(nextReload);
 		}
 	}
@@ -777,8 +798,9 @@ void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 		PlayerCamFps_SetYaw(yaw);
 		PlayerCamFps_SetPitch(0.0f);
 
-		// Play the "taking out" draw on respawn (auto-transitions to HIP),
-		// matching match-start instead of snapping straight to hip-idle.
+		// Play the draw on respawn, as at match start. Set here on the rising edge,
+		// not in the per-frame lock block, or it would restart every frame. No sound:
+		// there is no correct asset for the respawn cue.
 		m_StateMachine->SetWeaponState(WeaponState::TAKING_OUT);
 
 		ClearInputHistory();

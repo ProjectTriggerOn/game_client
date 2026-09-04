@@ -31,6 +31,9 @@
 #include "ui_widget.h"
 #include "ui_manager.h"
 #include "mouse.h"
+#include "audio.h"
+#include "audio_events.h"
+#include "debug_log.h"
 #include <cwchar>
 #include <vector>
 #include <cstdio>
@@ -82,6 +85,16 @@ namespace{
 	bool     g_HasSnapshot = false;
 	uint32_t g_LastShownKillSeq = 0;   // highest kill seq already pushed to the feed
 	bool     g_ScoreboardShown = false;
+
+	// Newest snapshot of the frame, for audio event derivation. Derivation runs
+	// once per frame rather than per snapshot: every signal it reads is cumulative
+	// (fireCounter, latestKillSeq) or a level flag, so the newest snapshot carries
+	// the full delta, and the footstep metronome stays on the frame clock.
+	Snapshot        g_LatestSnapshot{};
+	AudioEventState g_AudioEventState{};
+	uint8_t         g_LastAudioEventCount = 0;  // debug readout: last derivation's event count
+
+	AudioHandle g_AmbientLoop{};
 
 	// Append {"id":I,"k":K,"d":D,"me":bool} rows for one team into a bounded
 	// buffer; returns chars written.
@@ -161,12 +174,17 @@ void Game_Initialize()
 	extern MockServer* g_pMockServer;
 	if (g_pMockServer) g_pMockServer->ResetSession();
 
-	// Reset client-side scoring trackers so a fresh match starts clean (the
-	// scoreboard overlay hidden, kill-feed dedup re-zeroed).
+	// A new match starts clean: scoreboard hidden, kill-feed dedup and audio
+	// derivation reset, so nothing carries over from the previous match.
 	g_HasSnapshot = false;
 	g_LastShownKillSeq = 0;
 	g_ScoreboardShown = false;
+	g_LastAudioEventCount = 0;
+	g_AudioEventState.Reset();
 	UI::PushScoreboardVisible(false);
+
+	// Not spatialised: the ambient bed is the room, not a point in it.
+	g_AmbientLoop = Audio_PlayLoop(SoundId::AmbientLoop);
 }
 
 bool Game_WantsUICursor()
@@ -326,6 +344,9 @@ void Game_Update(double elapsed_time)
 			UI::PushMatchResult(rjson);
 			g_GameState = RESULT;
 		}
+
+		// Audio derivation runs once per frame after this loop, on the newest snapshot.
+		g_LatestSnapshot = snap;
 	}
 
 	// Tab scoreboard: an overlay within the hud page (Display level, no cursor
@@ -375,6 +396,33 @@ void Game_Update(double elapsed_time)
 	{
 		if (g_RemotePlayerActive[i])
 			g_RemotePlayers[i].Update(elapsed_time, g_ClientClock);
+	}
+
+	// Positions resolve to the remote player's render position so the sound lines
+	// up with the model the player can see, not the raw server state.
+	if (g_HasSnapshot)
+	{
+		AudioEvent    events[32];
+		uint8_t       dropped = 0;
+		const uint8_t count = AudioEvents_Derive(g_AudioEventState, g_LatestSnapshot,
+		                                         elapsed_time, events, 32, &dropped);
+		g_LastAudioEventCount = count;
+		// The buffer is sized for a bad frame, not an impossible one. Overflow is
+		// dropped; log it so a missing sound has a visible cause.
+		if (dropped) DebugLog_Printf("audio", "event buffer full - dropped %u events", (unsigned)dropped);
+		for (uint8_t i = 0; i < count; ++i)
+		{
+			const AudioEvent& e = events[i];
+			if (e.playerId == AUDIO_EVENT_LOCAL)
+			{
+				Audio_PlayOneShot(e.id, e.gainScale);
+			}
+			else if (e.playerId < MAX_PLAYERS && g_RemotePlayerActive[e.playerId])
+			{
+				Audio_PlayOneShotAt(e.id, g_RemotePlayers[e.playerId].GetRenderPosition(),
+				                    e.gainScale);
+			}
+		}
 	}
 
 	Fade_Update(elapsed_time);
@@ -538,6 +586,9 @@ void Game_Draw()
 
 void Game_Finalize()
 {
+	Audio_StopLoop(g_AmbientLoop);
+	g_AmbientLoop = AudioHandle{};
+
 	Camera_Finalize();
 	PlayerCamTps_Finalize();
 	PlayerCamFps_Finalize();
@@ -639,4 +690,6 @@ void Game_GetViewTick(uint32_t& outTick, float& outFrac)
 	}
 	// renderTime < oldest (WAIT mode) → outTick stays 0 (no compensation)
 }
+
+int Game_LastAudioEventCount() { return (int)g_LastAudioEventCount; }
 
