@@ -15,6 +15,11 @@ Direct3D 11 / Win32 ベースのマルチプレイヤー FPS ゲームクライ�
 - **スケルタルアニメーション** — ASSIMP によるモデル読み込み、スナップショット式クロスフェード + 加算ブレンディング対応
 - **Ultralight による HTML/CSS/JS UI** — タイトルメニュー、ゲーム内 HUD、ポーズ / 設定オーバーレイを単一ページアプリ（SPA）として 3D シーンの上に合成。設定はエンジンへ即時反映（例: マウス感度）され、自動生成される `user_settings.toml` に保存されて次回起動時も維持されます。Debug ビルドでは `ui_src/` の変更をホットリロードします。
 - **3D オーディオ** — バックエンド非依存のファサードの下に miniaudio を配置し、4 系統のミックスバス（SFX / UI / Music / Ambient）、優先度つき奪取に対応したボイスプール、TOML の音表を持ちます。ゲーム内の効果音（発砲・リロード・ジャンプ・着地・被弾・死亡・キル確定、プレイヤーごとの足音メトロノーム）は連続するサーバースナップショットの差分からクライアント側で導出しており、プロトコル変更は一切不要でした。ローカルプレイヤー自身の銃声 / ADS 音は予測系から鳴らすため往復遅延の影響を受けません。バス音量は設定画面から即時反映されます。
+- **リコイルと射撃感** — 見た目のパンチ、実挙動のキック、ブルームを `fireCounter` から（乱数なしで）ローカル予測し、同一内容の `recoil_math.h` を持つサーバーの値と突き合わせて補正します。クロスヘアは実際の拡散コーンに追従し、ADS 中はフェードアウト。ヒットマーカーと被弾時のビネットも備えます。
+- **着弾エフェクト** — 当たり判定ワールドへのローカルレイキャストから、面に沿った弾痕デカール（固定長リングバッファ）と火花パーティクルを生成します。
+- **レッドドットサイト** — 一人称 / 三人称の武器サイトに描画され、大きさは `weapon.reticle_scale` で即時変更できます。
+- **HUD のマッチ進行表示** — チームスコア、キルフィード、スコアボード、試合終了時のリザルト画面をすべてスナップショットから導出します。
+- **サーバーと共有する `.map` 形式** — `resource/maps/default.map` を読み込み、接続時にサーバーの `MAP_INFO` の当たり判定チェックサムと実際に読み込んだマップを照合します。
 
 ## 動作環境
 
@@ -45,7 +50,7 @@ msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 
 ## 設定
 
-実行ファイルの隣にある `config/` フォルダの `config/config.toml` を編集してください。ゲーム内で変更した設定は `config/user_settings.toml`（自動生成のオーバーレイ）に書き出され、`config.toml` より優先されます（手書きの `config.toml` がゲームによって上書きされることはありません）。
+実行ファイルの隣にある `config/` フォルダの `config/config.toml` を編集してください（詳細なコメント付きのリファレンスは同ファイル内にあります。以下は項目の一覧です）。ゲーム内で変更した設定は `config/user_settings.toml`（自動生成のオーバーレイ）に書き出され、`config.toml` より優先されます（手書きの `config.toml` がゲームによって上書きされることはありません）。
 
 ```toml
 [network]
@@ -55,8 +60,25 @@ local_host  = "127.0.0.1"
 remote_host = "127.0.0.1"
 
 [client]
+# 旧来のウィンドウサイズ。[display].width/height が 0 より大きい場合はそちらが優先されます。
 window_width  = 1920
 window_height = 1080
+
+[display]
+# mode / width / height / monitor_index は設定画面の APPLY で適用され、15 秒以内に
+# 確定しなければ自動で元に戻ります（黒画面になるモードでも復帰できます）。
+# vsync / fov / max_fps は即時反映です。
+mode          = "windowed"   # "windowed" | "borderless" | "exclusive"
+width         = 1920         # 0 = ネイティブ / 自動
+height        = 1080
+aspect_ratio  = "all"        # UI 側のフィルタのみ: "all" | "16:9" | "16:10" | "21:9" | "4:3"
+monitor_index = 0            # DXGI 出力インデックス（0 = プライマリ）
+vsync         = true
+fov           = 90.0         # FPS カメラの垂直 FOV（度）
+max_fps       = 0            # フレーム上限、0 = 無制限
+
+[weapon]
+reticle_scale = 2.5          # レッドドットの表示倍率（即時反映）
 
 [log]
 enabled = true
@@ -67,7 +89,20 @@ root    = "logs"
 #   title   — Ultralight のタイトルメニュー（PLAY / SETTINGS / QUIT）
 #   game    — そのままゲームプレイへ
 #   ui_test — UI 開発用サンドボックス（ゲームプレイ・3D なし、入力はすべて UI へ）
-start_scene = "title"
+start_scene           = "title"
+error_threshold       = 0.5     # 誤差がこの値以下の CORR 行は出力しない
+log_every_correction  = false
+log_jump_events       = true
+log_softmode_state    = true
+softmode_sample_ticks = 16
+
+[audio]
+# 5 項目とも即時反映（APPLY ボタン不要）。
+master  = 0.8
+sfx     = 1.0
+ui      = 0.8
+music   = 0.6
+ambient = 0.5
 ```
 
 ### 接続モード
@@ -97,7 +132,7 @@ logs/                      # 実行時に作成
 └── <timestamp>/*.log
 resource/
 ├── audio/                 # モノラル 16bit 44.1kHz WAV（武器・キャラクター・UI・環境音）
-├── maps/                  # マップデータ
+├── maps/                  # マップデータ（default.map）
 ├── model/                 # 3D モデル・アニメーション (.fbx)
 ├── shader/                # コンパイル済みシェーダー (.cso, ビルド時生成)
 ├── texture/               # テクスチャ (.png, .jpg)
@@ -116,29 +151,48 @@ resource/
 ```
 ui_src/
 ├── index.html             # SPA シェル（Ultralight のエントリポイント）
+├── dev.html               # ブラウザ用エントリポイント（mock bridge + 開発オーバーレイ）
 ├── shared.css
 ├── router.js              # ページの表示切り替え + ライフサイクルフック
+├── dev/
+│   ├── README.md          # ブラウザでの UI 開発フロー
+│   └── mock_bridge.js     # window.game.* のモック（dev.html からのみ読み込み）
+├── fonts/                 # Saira, Share Tech Mono
 └── pages/
     ├── title.{html,css,js}
     ├── settings.{html,css,js}
     └── game/
         ├── hud.{html,css,js}
-        └── pause.{html,css,js}
+        ├── pause.{html,css,js}
+        └── result.{html,css,js}   # 試合終了時のリザルト画面
 ```
 
-**Debug** ビルドでは `ui_src/` を直接読み込み、ファイル監視により再起動なしで編集を反映します（`.css` はその場でスタイルを再適用、`.html`/`.js` はページをリロードして現在のゲームステートに対応するページへ復帰）。**Release** ビルドでは `resource/ui/` にミラーされたコピーを読み込みます。
+**Debug** ビルドでは `ui_src/` を直接読み込み、ファイル監視により再起動なしで編集を反映します（`.css` はその場でスタイルを再適用、`.html`/`.js` はページをリロードして現在のゲームステートに対応するページへ復帰）。**Release** ビルドでは `resource/ui/` にミラーされたコピーを読み込みます。また `dev.html` は C++ ブリッジの代わりを務めるため、UI だけをブラウザ上で完結して開発できます（`ui_src/dev/README.md` を参照）。
+
+## テスト
+
+`Game/tests/` には、エンジンに依存しないロジック（マップ I/O、デカール、パーティクル、レイキャスト、リコイル計算、音表とスナップショット差分によるイベント導出）のスタンドアロンなテストプログラムを置いています。これらは意図的に `TriggerOn.vcxproj` に含めておらず、各ファイルが独自の `main` を持ち、VS 開発者プロンプトから `cl` で直接ビルドします。
+
+```
+cl /nologo /std:c++17 /EHsc /W4 /DPARTICLE_TEST_BUILD /I . /I Graphics Game	ests	est_particle.cpp Graphicsparticle.cpp /Fe:_test_particle.exe
+_test_particle.exe
+```
+
+各テストの正確なコマンドラインは、それぞれのファイル冒頭のコメントに記載しています。
 
 ## ディレクトリ構成
 
 ```
 Audio/          miniaudio バックエンド、音表、スナップショット差分によるイベント導出
 Core/           ウィンドウ、Direct3D 初期化、入力、設定、タイマー
-Game/           ゲームループ、プレイヤーロジック、当たり判定、ステートマシン、シーン管理、UI/マウスポリシー
-Graphics/       シェーダー、モデル (ASSIMP)、スプライト、テクスチャ、カメラ、ライティング
-Network/        INetwork インターフェース、ENet クライアント、モックサーバー、リモートプレイヤー
+Game/           ゲームループ、プレイヤーロジック、当たり判定、ステートマシン、シーン管理、マップ、着弾エフェクト、UI/マウスポリシー
+Game/tests/     スタンドアロンな単体テスト（「テスト」を参照）
+Graphics/       シェーダー、モデル (ASSIMP)、スプライト、テクスチャ、カメラ、ライティング、パーティクル、デカール、レティクル
+Network/        INetwork インターフェース、ENet クライアント、モックサーバー、リモートプレイヤー、共有リコイル計算
 UI/             Ultralight 統合: マネージャ、D3D11 合成、JS ブリッジ、入力キュー、ファイルシステム、ホットリロード
 Shaders/        HLSL ソースファイル（3D + UI 合成）
 ui_src/         HTML/CSS/JS UI 単一ページアプリ（「ゲーム内 UI」を参照）
+tools/          オフライン補助ツール: .map コンバータ、FBX アニメーション情報ダンプ、音声変換スクリプト
 ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 ```
 
@@ -147,6 +201,7 @@ ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 このプロジェクトで使用しているサードパーティ素材・ライブラリ:
 
 - **Low Poly Shooter Pack**（Unity Asset Store）— キャラクター/武器モデル、および `resource/audio/` 以下の音声素材
+- **Saira** / **Share Tech Mono**（Google Fonts, SIL OFL 1.1）— `ui_src/fonts/` の UI 用書体
 - **miniaudio** — オーディオ再生バックエンド（パブリックドメイン / MIT-0）
 - **ENet** — 信頼性のある UDP ネットワーキング
 - **Assimp** — モデルインポート
