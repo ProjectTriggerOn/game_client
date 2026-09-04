@@ -20,6 +20,12 @@
 extern ENetClientNetwork* g_pFloodNet;
 #endif
 
+#ifdef EDITOR_ENABLED
+// Editor sources are not built in Release; unguarded calls fail the link.
+#include "scene_editor.h"
+#include "editor_input.h"
+#endif
+
 namespace {
 
 using namespace ultralight;
@@ -108,6 +114,17 @@ std::string JSValueToStdString(const JSValue& v) {
 int JSValueToInt(const JSValue& v) {
     return (int)((JSValue&)v).ToNumber();
 }
+
+#ifdef EDITOR_ENABLED
+// Guarded because only the editor bindings use them; Release would warn C4505.
+bool JSValueToBool(const JSValue& v) {
+    return ((JSValue&)v).ToBoolean();
+}
+
+float JSValueToFloat(const JSValue& v) {
+    return (float)((JSValue&)v).ToNumber();
+}
+#endif // EDITOR_ENABLED
 
 // Numbers go in as floats; Config::Set preserves integer-ness of existing keys.
 ConfigValue JSValueToConfigValue(const JSValue& v) {
@@ -287,6 +304,58 @@ void Register(ultralight::View* view) {
     };
 #endif
 
+#ifdef EDITOR_ENABLED
+    // window.editor.* (level editor panels)
+    JSValue edVal = JSEval("window.editor = window.editor || {}; window.editor");
+    JSObject ed = edVal.ToObject();
+
+    // setTextFocus gates EVERY editor hotkey, so typing into a field doesn't
+    // also trigger tools or undo the map.
+    ed["setTextFocus"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
+        if (args.empty()) return;
+        EditorInput_SetTextFocus(JSValueToBool(args[0]));
+    };
+    ed["setPointerCapture"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
+        if (args.empty()) return;
+        EditorInput_SetPointerCapture(JSValueToBool(args[0]));
+    };
+
+    // Called once the editor markup exists: router.js injects it after
+    // OnDOMReady, so earlier pushes landed in an empty page and are deduped.
+    ed["refresh"] = (JSCallback)[](const JSObject&, const JSArgs&) { SceneEditor_RequestRepublish(); };
+
+    ed["setTool"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
+        if (args.empty()) return;
+        const std::string t = JSValueToStdString(args[0]);
+        SceneEditor_SetTool(t == "move" ? 1 : t == "rotate" ? 2 : t == "scale" ? 3 : 0);
+    };
+    ed["setSnap"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
+        if (args.empty()) return;
+        SceneEditor_SetSnap(JSValueToBool(args[0]));
+    };
+    ed["undo"]            = (JSCallback)[](const JSObject&, const JSArgs&) { SceneEditor_Undo(); };
+    ed["redo"]            = (JSCallback)[](const JSObject&, const JSArgs&) { SceneEditor_Redo(); };
+    ed["deleteSelection"] = (JSCallback)[](const JSObject&, const JSArgs&) { SceneEditor_DeleteSelection(); };
+    ed["save"]            = (JSCallback)[](const JSObject&, const JSArgs&) { SceneEditor_Save(); };
+    ed["reload"]          = (JSCallback)[](const JSObject&, const JSArgs&) { SceneEditor_Reload(); };
+
+    // Inspector commit. field: "pos" | "rot" (DEGREES) | "scale" | "cmin" | "cmax".
+    ed["setTransform"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
+        if (args.size() < 4) return;
+        const std::string field = JSValueToStdString(args[0]);
+        SceneEditor_SetTransform(field.c_str(),
+                                 JSValueToFloat(args[1]),
+                                 JSValueToFloat(args[2]),
+                                 JSValueToFloat(args[3]));
+    };
+    ed["setColliderGround"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
+        if (args.empty()) return;
+        SceneEditor_SetColliderGround(JSValueToBool(args[0]));
+    };
+
+    DebugLog("[UI:bridge] editor.* registered", "");
+#endif // EDITOR_ENABLED
+
     DebugLog("[UI:bridge] game.* registered", "");
 }
 
@@ -329,6 +398,18 @@ void PushMatchResult(const char* json) {
 
 void PushDisplayRevertTick(int secondsLeft) {
     CallJsFn1("onDisplayRevertTick", (double)secondsLeft);
+}
+
+void PushEditorLayout(const char* json) {
+    CallJsFnStr("onEditorLayout", json);
+}
+
+void PushEditorSelection(const char* json) {
+    CallJsFnStr("onEditorSelection", json);
+}
+
+void PushEditorStatus(const char* json) {
+    CallJsFnStr("onEditorStatus", json);
 }
 
 }  // namespace Bridge
