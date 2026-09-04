@@ -757,23 +757,10 @@ void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 		PlayerCamFps_SetYaw(yaw);
 		PlayerCamFps_SetPitch(0.0f);
 
-		// Play the "taking out" draw on respawn (auto-transitions to HIP),
-		// matching match-start instead of snapping straight to hip-idle.
-		// This is the respawn rising edge (runs once, not the per-frame
-		// m_RespawnLockTimer > 0.0 block above) -- playing it there would
-		// retrigger the sound every frame for the whole lock duration.
+		// Play the draw on respawn, as at match start. Set here on the rising edge,
+		// not in the per-frame lock block, or it would restart every frame. No sound:
+		// there is no correct asset for the respawn cue.
 		m_StateMachine->SetWeaponState(WeaponState::TAKING_OUT);
-
-		// TEMPORARY DIAGNOSTIC (Defect 2, 2026-08-30 playtest report: respawn
-		// take-out is still silent). Confirms this call site is actually
-		// reached on the respawn rising edge. Read alongside the "play
-		// dropped: ..." logging in Audio/audio_backend_miniaudio.cpp: if this
-		// line appears with no matching drop log, the voice started and the
-		// remaining explanation is something making it inaudible (bus/master
-		// volume, gain, or the file itself) rather than a dropped play.
-		// Remove once the next run's log has answered the question.
-		DebugLog_Printf("audio", "respawn take-out: calling Audio_PlayOneShot(WeaponTakeOut)");
-		Audio_PlayOneShot(SoundId::WeaponTakeOut);
 
 		ClearInputHistory();
 		m_CurrentClientTick = serverState.tickId;
