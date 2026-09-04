@@ -3,6 +3,8 @@
 #include "mouse.h"
 #include "collision_world.h"
 
+class PlayerFps; // local player lives in game.cpp's anonymous namespace
+
 
 enum GameState
 {
@@ -41,6 +43,9 @@ float Game_GetCorrectionError();
 
 // For MockServer initialization.
 CollisionWorld* Game_GetCollisionWorld();
+
+// g_PlayerFps has internal linkage in game.cpp; other TUs go through this.
+PlayerFps* Game_GetLocalPlayer();
 
 // Stamps cmd.tickId in the same domain as PlayerFps::m_InputHistory so the
 // server's lastProcessedInputTick ack can be looked up.

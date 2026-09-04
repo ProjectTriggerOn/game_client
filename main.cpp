@@ -37,6 +37,7 @@
 #include "scene.h"
 #include "shader_3d_ani.h"
 #include "shader_3d_unlit.h"
+#include "shader_billboard.h"
 #include "shader_field.h"
 #include "shader_infinite.h"
 
@@ -177,6 +178,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	Sprite_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
 	SpriteAnime_Initialize();
+
+	// Once per process, not per game-scene entry; only ImpactFx's vertex buffer
+	// is per-scene.
+	Shader_Billboard_Initialize();
 
 	Fade_Initialize();
 
@@ -474,6 +479,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	UI::Finalize();
 
 	Fade_Finalize();
+
+	Shader_Billboard_Finalize();
 
 	SpriteAnime_Finalize();
 
