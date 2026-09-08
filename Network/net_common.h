@@ -133,6 +133,9 @@ constexpr uint16_t PATTERN_LEN = 30;              // one mag; idx = (fireCounter
   // Cap on the total aim-cone half-angle (deg), applied after base x moveMult
   // + bloom, to keep spray controllable.
   constexpr float SPREAD_MAX_DEG = 1.8f;
+  // Cap on accumulated real kick (deg). shotKick never decays and resets only
+  // on death, so it would otherwise grow all life. 3 deg is 60 RED rounds.
+  constexpr float SHOTKICK_MAX_DEG = 3.0f;
 
 struct WeaponSpec {
   float punchPitchDeg;      // per-shot punch rise at full envelope (deg)
@@ -178,6 +181,10 @@ constexpr const WeaponSpec& SpecForTeam(uint8_t teamId) {
 
 // Must match exactly between client prediction and the server.
 namespace PhysicsConfig {
+// Ground speeds (m/s). The recoil spread's movement term also divides by
+// MAX_RUN_SPEED.
+constexpr float MAX_WALK_SPEED = 5.0f;
+constexpr float MAX_RUN_SPEED = 8.0f;
 // Air strafe speed allowed slightly above ground max to enable bunny-hop momentum.
 constexpr float AIR_STRAFE_SPEED_MULT = 1.2f;
 // Minimum upward component of collision normal (ny) for a surface to count as ground.

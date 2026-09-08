@@ -29,13 +29,17 @@ bool PlayerCamFps_GetInvertY();
 void PlayerCamFps_SetSensitivity(float s);
 float PlayerCamFps_GetSensitivity();
 
-// Recoil punch. AddPunch accumulates a per-shot visual kick
-// (pitch is positive up); DecayPunch advances exponential recovery at
-// frame rate (dt = frame delta). decayHz must match the shooter's WeaponSpec
-// decayHz so the rendered camera decays exactly with the recoil pool. Both
-// fire-rate safe.
-void PlayerCamFps_AddPunch(float dPitch, float dYaw);
-void PlayerCamFps_DecayPunch(float decayHz, float dt);
+// Recoil punch. The camera does NOT integrate its own copy: it
+// stores the absolute offset it is handed, which PlayerFps pushes every frame
+// from RecoilTotalOffsets(pool) — the same value the server ray-casts through
+// (WYSIWYG). Pitch is positive up, radians.
+//
+// It used to accumulate per-shot deltas and run its own exp(-decayHz*dt)
+// recovery. That decayed the WHOLE accumulator while the pool decays only
+// `punch` and never `shotKick`, so the rendered view sank below the server's
+// aim line by shotKick — ~1.5° per magazine, growing all life (fixed 2026-09;
+// covered by Game/tests/test_recoil_view_sync.cpp).
+void PlayerCamFps_SetPunch(float punchPitch, float punchYaw);
 
 // Reads back the rendered punch (pitch positive up, rad); PlayerFps's debug
 // build checks it against the pool.
