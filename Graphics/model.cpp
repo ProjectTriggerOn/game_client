@@ -1,4 +1,6 @@
 #include <cassert>
+#include <cfloat>
+#include <vector>
 #include "direct3d.h"
 #include "texture.h"
 #include "model.h"
@@ -35,21 +37,54 @@ namespace
 			return XMFLOAT3(src.x, src.y, src.z);
 		return XMFLOAT3(src.x, -src.z, src.y);
 	}
+
+	// Assimp leaves an FBX's axis and unit conversion in the node hierarchy, and
+	// ModelDraw never walks nodes, so a centimetre Z-up prop would draw lying down
+	// at 1/100 scale. This collects each mesh's accumulated node transform for
+	// ModelLoad to bake. A mesh shared by several nodes keeps the last one's.
+	void CollectMeshTransforms(const aiNode* node, const aiMatrix4x4& parent,
+	                           std::vector<aiMatrix4x4>& out)
+	{
+		const aiMatrix4x4 world = parent * node->mTransformation;
+		for (unsigned int i = 0; i < node->mNumMeshes; i++)
+		{
+			const unsigned int meshIndex = node->mMeshes[i];
+			if (meshIndex < out.size()) out[meshIndex] = world;
+		}
+		for (unsigned int c = 0; c < node->mNumChildren; c++)
+			CollectMeshTransforms(node->mChildren[c], world, out);
+	}
 }
 
 
 
-MODEL* ModelLoad(const char* FileName, float scale, bool isBlender)
+MODEL* ModelLoad(const char* FileName, float scale, bool isBlender,
+                 bool bakeNodeTransforms)
 {
 	MODEL* model = new MODEL;
 
 	// aiProcess_GenBoundingBoxes is 0x80000000, so the OR'd flags are a negative
 	// int; the cast avoids C4245.
 	model->AiScene = ModelAssetIo::ImportScene(FileName, static_cast<unsigned int>(aiProcessPreset_TargetRealtime_MaxQuality | aiProcess_ConvertToLeftHanded | aiProcess_GenBoundingBoxes));
-	assert(model->AiScene);
+
+	// A map can reference an FBX the install lacks. Release builds return
+	// nullptr so ModelCatalog_Get's caller skips the prop.
+	if (!model->AiScene) {
+		assert(false && "ModelLoad: aiImportFile failed");
+		delete model;
+		return nullptr;
+	}
 
 	model->VertexBuffer = new ID3D11Buffer * [model->AiScene->mNumMeshes];
 	model->IndexBuffer = new ID3D11Buffer * [model->AiScene->mNumMeshes];
+
+	// Identity unless the caller opts in; see CollectMeshTransforms.
+	std::vector<aiMatrix4x4> meshTransform(model->AiScene->mNumMeshes);
+	if (bakeNodeTransforms)
+		CollectMeshTransforms(model->AiScene->mRootNode, aiMatrix4x4(), meshTransform);
+
+	aiVector3D bakedMin( FLT_MAX,  FLT_MAX,  FLT_MAX);
+	aiVector3D bakedMax(-FLT_MAX, -FLT_MAX, -FLT_MAX);
 
 
 	for (unsigned int m = 0; m < model->AiScene->mNumMeshes; m++)
@@ -60,14 +95,32 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender)
 		{
 			Vertex3D* vertex = new Vertex3D[mesh->mNumVertices];
 
+			// Either may be missing: aiProcess_SortByPType can produce a sub-mesh
+			// with no UV set, and some assets have no normals.
+			const aiVector3D* uv0     = mesh->mTextureCoords[0];
+			const aiVector3D* normals = mesh->mNormals;
+
 			for (unsigned int v = 0; v < mesh->mNumVertices; v++)
 			{
-				XMFLOAT3 pos = ConvertPosition(mesh->mVertices[v], isBlender);
+				XMFLOAT3 pos = ConvertPosition(meshTransform[m] * mesh->mVertices[v], isBlender);
 				vertex[v].position = XMFLOAT3(pos.x * scale, pos.y * scale, pos.z * scale);
-				XMFLOAT3 normal = ConvertNormal(mesh->mNormals[v], isBlender);
+				// Rotation/scale part only. Node transforms here are rotation plus
+				// uniform scale, so renormalizing stands in for the inverse-transpose.
+				aiVector3D rawNormal = normals ? aiMatrix3x3(meshTransform[m]) * normals[v]
+				                               : aiVector3D(0.0f, 1.0f, 0.0f);
+				if (rawNormal.SquareLength() > 0.0f) rawNormal.Normalize();
+				XMFLOAT3 normal = ConvertNormal(rawNormal, isBlender);
 				vertex[v].normal = normal;
-				vertex[v].uv = XMFLOAT2(mesh->mTextureCoords[0][v].x, mesh->mTextureCoords[0][v].y);
+				vertex[v].uv = uv0 ? XMFLOAT2(uv0[v].x, uv0[v].y) : XMFLOAT2(0.0f, 0.0f);
 				vertex[v].color = XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f);
+
+				const XMFLOAT3& bp = vertex[v].position;
+				if (bp.x < bakedMin.x) bakedMin.x = bp.x;
+				if (bp.y < bakedMin.y) bakedMin.y = bp.y;
+				if (bp.z < bakedMin.z) bakedMin.z = bp.z;
+				if (bp.x > bakedMax.x) bakedMax.x = bp.x;
+				if (bp.y > bakedMax.y) bakedMax.y = bp.y;
+				if (bp.z > bakedMax.z) bakedMax.z = bp.z;
 			}
 
 			D3D11_BUFFER_DESC bd;
@@ -129,6 +182,11 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender)
 		}
 
 	}
+
+	// No vertices: an empty box rather than an inverted one.
+	if (bakedMin.x > bakedMax.x) { bakedMin = aiVector3D(0.0f, 0.0f, 0.0f); bakedMax = bakedMin; }
+	model->LocalMin = XMFLOAT3(bakedMin.x, bakedMin.y, bakedMin.z);
+	model->LocalMax = XMFLOAT3(bakedMax.x, bakedMax.y, bakedMax.z);
 
 	g_TextureWhite = Texture_LoadFromFile(L"resource/texture/white.png");
 
@@ -203,15 +261,24 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender)
 			-1,
 			pWideFileName,
 			len);
-		CreateWICTextureFromFile(
+		texture = nullptr;
+		resource = nullptr;
+		const HRESULT hr = CreateWICTextureFromFile(
 			Direct3D_GetDevice(),
 			Direct3D_GetDeviceContext(),
 			pWideFileName,
 			&resource,
 			&texture);
 		delete[] pWideFileName;
-		assert(texture);
-		resource->Release();// リソースは不要なので解放
+		// A missing sidecar texture is skipped, not cached, so the mesh falls
+		// back to white plus its material colour.
+		if (FAILED(hr) || !texture)
+		{
+			assert(false && "ModelLoad: sidecar texture failed to load");
+			if (resource) resource->Release();
+			continue;
+		}
+		resource->Release(); // the shader resource view keeps the texture alive
 		model->Texture[filename.C_Str()] = texture;
 
 	}
@@ -325,24 +392,14 @@ void ModelDrawUnlit(MODEL* model, const DirectX::XMMATRIX& mtxW)
 
 AABB ModelGetAABB(MODEL* model, const DirectX::XMFLOAT3& position)
 {
+	// LocalMin/Max, not aiMesh::mAABB, which knows nothing of the baked node
+	// transform, load scale or axis swap.
 	AABB aabb;
-	aiVector3D min = model->AiScene->mMeshes[0]->mAABB.mMin;
-	aiVector3D max = model->AiScene->mMeshes[0]->mAABB.mMax;
-	for (unsigned int m = 1; m < model->AiScene->mNumMeshes; m++)
-	{
-		aiMesh* mesh = model->AiScene->mMeshes[m];
-		if (min.x > mesh->mAABB.mMin.x) min.x = mesh->mAABB.mMin.x;
-		if (min.y > mesh->mAABB.mMin.y) min.y = mesh->mAABB.mMin.y;
-		if (min.z > mesh->mAABB.mMin.z) min.z = mesh->mAABB.mMin.z;
-		if (max.x < mesh->mAABB.mMax.x) max.x = mesh->mAABB.mMax.x;
-		if (max.y < mesh->mAABB.mMax.y) max.y = mesh->mAABB.mMax.y;
-		if (max.z < mesh->mAABB.mMax.z) max.z = mesh->mAABB.mMax.z;
-	}
-	aabb.min.x = min.x + position.x;
-	aabb.min.y = min.y + position.y;
-	aabb.min.z = min.z + position.z;
-	aabb.max.x = max.x + position.x;
-	aabb.max.y = max.y + position.y;
-	aabb.max.z = max.z + position.z;
+	aabb.min.x = model->LocalMin.x + position.x;
+	aabb.min.y = model->LocalMin.y + position.y;
+	aabb.min.z = model->LocalMin.z + position.z;
+	aabb.max.x = model->LocalMax.x + position.x;
+	aabb.max.y = model->LocalMax.y + position.y;
+	aabb.max.z = model->LocalMax.z + position.z;
 	return aabb;
 }
