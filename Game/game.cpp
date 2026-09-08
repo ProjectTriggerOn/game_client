@@ -365,16 +365,14 @@ void Game_Update(double elapsed_time)
 			BuildResultJson(snap, rjson, sizeof(rjson));
 			UI::PushMatchResult(rjson);
 			g_GameState = RESULT;
-		}
-		// ...and back out of it. The server rearms a finished match on its own
-		// once the room drops below MatchConfig::MIN_PLAYERS, so a player who
-		// just sits on the result screen while the OTHER one leaves for a
-		// rematch would be stranded there while a new match ran without them.
-		// Only PLAY is restored: PAUSE/SETTING are the player's own state and
-		// must not be stolen by an incoming snapshot.
-		else if (snap.matchState != MatchState::ENDED && g_GameState == RESULT)
-		{
-			g_GameState = PLAY;
+
+			// Leave the match room now the round is over. Sitting on the result screen
+			// must not hold a slot, or one player pressing NEXT MATCH would reach
+			// MIN_PLAYERS alone and pull everyone still reading the scoreboard into the
+			// next round; NEXT MATCH is what rejoins. Safe mid-loop: the result payload
+			// is already built, and dropping the queue just ends the drain early. The
+			// mock network no-ops.
+			g_pNetwork->LeaveSession();
 		}
 
 		// Audio derivation runs once per frame after this loop, on the newest snapshot.
