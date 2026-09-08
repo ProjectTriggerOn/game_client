@@ -2,14 +2,10 @@
 // matchState == ENDED: C++ sets GameState to RESULT, which UIPolicy_Apply maps
 // to 'result' at Modal level so the cursor is free.
 //
-// The result screen is shown when the match ends (C++ flips GameState to RESULT
-// when a snapshot reports matchState == ENDED; UIPolicy_Apply maps RESULT →
-// 'result' at Modal level, which frees the cursor for the button).
-//
-// onMatchResult is global (not gated on onEnter) so the C++ push that arrives
-// just before the page is shown still populates the (hidden) DOM. The Return
-// button only changes scene via the existing game.returnToTitle verb; the next
-// game entry re-arms a fresh match (MockServer::ResetSession).
+// onMatchResult is global rather than tied to onEnter because the C++ push can
+// arrive just before the page is shown. The buttons only call
+// game.returnToTitle / game.nextMatch; the next game entry starts a fresh match
+// (MockServer::ResetSession in mock mode, a reconnect in ENet mode).
 
 (function () {
     function rosterHtml(arr) {
@@ -47,6 +43,10 @@
 
     document.getElementById('page-result')?.addEventListener('click', (e) => {
         if (e.target.closest('#result-return')) window.game?.returnToTitle?.();
+        // NEXT MATCH joins a fresh match on the same server (C++ reconnects
+        // behind the loading curtain and rebuilds the scene). No page change
+        // here; the curtain and UIPolicy_Apply decide what is shown next.
+        else if (e.target.closest('#result-next')) window.game?.nextMatch?.();
     });
 
     window.PageResult = {

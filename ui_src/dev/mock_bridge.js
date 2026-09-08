@@ -93,6 +93,12 @@
             console.log('[mock] game.returnToTitle');
             window.Router?.show?.('title');
         },
+        nextMatch() {
+            // The real bridge reconnects and rebuilds the scene behind the
+            // loading curtain; here only the page swaps.
+            console.log('[mock] game.nextMatch');
+            window.Router?.show?.('hud');
+        },
         getConfig(key) {
             return key in config ? config[key] : null;
         },
