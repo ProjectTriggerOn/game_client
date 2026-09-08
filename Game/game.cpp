@@ -205,12 +205,14 @@ bool Game_IsGameplayActive()
 
 bool Game_IsMatchFrozen()
 {
-	// The server freezes movement and combat outside MatchState::PLAYING (see
-	// game_server SimulatePhysics). The client has to freeze with it, or local
-	// prediction would walk the player around for the whole countdown and then
-	// snap back on every correction. Before the first snapshot there is nothing
-	// to freeze against, and the mock network never leaves PLAYING.
-	return g_HasSnapshot && g_LastSnapshot.matchState != MatchState::PLAYING;
+	// Mirrors the server's world freeze: COUNTDOWN pins everyone at their spawn
+	// and ENDED holds the final positions, so local prediction has to freeze too
+	// or it would walk the player around and snap back on every correction.
+	// WAITING is a warm-up the server simulates normally, so it is not frozen.
+	// The mock network never leaves PLAYING.
+	return g_HasSnapshot &&
+	       (g_LastSnapshot.matchState == MatchState::COUNTDOWN ||
+	        g_LastSnapshot.matchState == MatchState::ENDED);
 }
 
 void Game_Update(double elapsed_time)

@@ -87,26 +87,25 @@ constexpr float    MATCH_DURATION = 60.0f;  // seconds (1:00) time limit
 // A match arms only once MIN_PLAYERS are connected, then holds a frozen
 // COUNTDOWN before going live.
 constexpr size_t   MIN_PLAYERS        = 2;
-constexpr float    COUNTDOWN_DURATION = 3.0f;  // seconds of pre-match freeze
+constexpr float    COUNTDOWN_DURATION = 5.0f;  // seconds of pre-match freeze
 } // namespace MatchConfig
 
 // Snapshot.matchState. PLAYING == 0 so a zero-initialized snapshot reads as
 // PLAYING. Flow: WAITING -> COUNTDOWN -> PLAYING -> ENDED, and back to WAITING
 // whenever the room drops below MatchConfig::MIN_PLAYERS.
 //
-// Flow: WAITING -> COUNTDOWN -> PLAYING -> ENDED, and back to WAITING from any
-// state the moment the room drops below MatchConfig::MIN_PLAYERS. Only PLAYING
-// is live: WAITING/COUNTDOWN/ENDED freeze both combat and movement server-side.
-// Snapshot.matchTimeRemaining is reused as the phase clock — it counts the
-// COUNTDOWN down from COUNTDOWN_DURATION and sits pinned at MATCH_DURATION
-// while WAITING — so no new wire field is needed; the reader keys off
-// matchState. WAITING/COUNTDOWN were appended after ENDED to keep the two
-// pre-existing values on the wire unchanged.
+// The match (score, clock, respawns, win check) runs only in PLAYING, but the
+// world (movement, firing) is frozen only in COUNTDOWN and ENDED. So WAITING
+// is a free warm-up; entering COUNTDOWN respawns everyone, so nothing from it
+// carries over.
+//
+// matchTimeRemaining doubles as the phase clock: it counts COUNTDOWN down and
+// sits at MATCH_DURATION while WAITING. Read it according to matchState.
 namespace MatchState {
 constexpr uint8_t PLAYING   = 0;
 constexpr uint8_t ENDED     = 1;
-constexpr uint8_t WAITING   = 2;  // too few players; clock frozen, world frozen
-constexpr uint8_t COUNTDOWN = 3;  // enough players; pre-match freeze
+constexpr uint8_t WAITING   = 2;  // too few players; warm-up, clock frozen
+constexpr uint8_t COUNTDOWN = 3;  // enough players; pre-match freeze at spawn
 } // namespace MatchState
 
 // Snapshot.winningTeam values beyond PlayerTeam::RED/BLUE.

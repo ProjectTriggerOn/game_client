@@ -127,13 +127,10 @@ void InputProducer::SampleInput()
     m_MoveAxisY = 0.0f;
     m_Buttons   = InputButtons::NONE;
 
-    // Also neutralize input while a masked scene transition is up (loading
-    // curtain): after the swap the scene is SCENE_GAME / PLAY, so without this the
-    // player would move/fire behind the black curtain.
-    // Game_IsMatchFrozen covers the non-live match phases (waiting for players,
-    // the pre-match countdown, the result screen): the server ignores movement
-    // and fire there, so predicting them locally would only produce three
-    // seconds of rubber-banding.
+    // Also during a scene transition, or the player would move behind the
+    // loading curtain, and while the server has the match frozen (countdown,
+    // result screen), where local prediction would only rubber-band. Waiting
+    // for players is a warm-up and is not frozen.
     if (!Game_IsGameplayActive() || Game_IsPlayerInputLocked() ||
         SceneTransition_IsActive() || Game_IsMatchFrozen())
     {
