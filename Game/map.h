@@ -3,6 +3,7 @@
 // physics.
 
 #include <DirectXMath.h>
+#include <cstdint>
 
 class CollisionWorld;
 namespace mapio { struct MapData; }
@@ -46,6 +47,14 @@ void Map_UpdatePointLightsNearCamera(const DirectX::XMFLOAT3& cameraPos);
 // Editor hook: replace the loaded map in memory (accessors see it immediately).
 // Does NOT touch the .map file on disk.
 void Map_SetLoadedData(const mapio::MapData& d);
+
+// Authored spawn points per team (0 = RED, 1 = BLUE; mapio::TEAM_* and
+// PlayerTeam::* agree, map.cpp static_asserts it). Map_GetSpawn returns false
+// for an out-of-range index. Used by the client-side MockServer; the real
+// server reads the .map itself.
+int  Map_GetSpawnCount(uint8_t team);
+bool Map_GetSpawn(uint8_t team, int index,
+                  DirectX::XMFLOAT3* outPos, float* outYaw);
 
 // True if the loaded map authored a non-empty environment block; the in-code
 // lighting fallbacks only serve maps without one.

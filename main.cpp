@@ -211,6 +211,20 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 		else                             Scene_SetBootScene(SCENE_GAME);
 	}
 
+	// Before Scene_Initialize: booting into the game scene builds the map draw
+	// instances. [network].map must match the server's --map (checksum check).
+	{
+		const std::string mapName =
+			Config::GetInstance().GetString("network", "map", "default");
+		std::string mapPath = "resource/maps/" + mapName + ".map";
+		if (!Map_LoadFromFile(mapPath.c_str()))
+		{
+			OutputDebugStringA(("[MAP] WARNING: failed to load " + mapPath +
+			                    "; falling back to default.map\n").c_str());
+			Map_LoadFromFile("resource/maps/default.map");
+		}
+	}
+
 	Scene_Initialize();
 
 	g_NetworkMode = Config::GetInstance().GetString("network", "mode", "mock");
@@ -218,10 +232,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	static MockNetwork g_MockNetwork;
 	static MockServer g_MockServer;
 	static ENetClientNetwork g_ENetNetwork;
-
-	// Load the active map once, before either network path uses its colliders.
-	if (!Map_LoadFromFile("resource/maps/default.map"))
-		OutputDebugStringA("[MAP] WARNING: failed to load resource/maps/default.map\n");
 
 	if (g_NetworkMode == "local" || g_NetworkMode == "remote")
 	{
