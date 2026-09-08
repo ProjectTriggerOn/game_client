@@ -1,6 +1,7 @@
 #include "mock_server.h"
 #include "i_network.h"
 #include "debug_log.h"
+#include "map.h"
 #include <cmath>
 
 MockServer::MockServer()
@@ -26,11 +27,20 @@ void MockServer::Initialize(INetwork* pNetwork, CollisionWorld* pCollisionWorld)
     m_ServerTime = 0.0;
     m_CurrentTick = 0;
 
+    // A map with a real set of spawn points drives the spawns; one that marks
+    // only one per team (default.map) keeps the compiled-in layout below, which
+    // was tuned for it.
+    const bool useMapSpawns =
+        Map_GetSpawnCount(PlayerTeam::RED)  >= 3 &&
+        Map_GetSpawnCount(PlayerTeam::BLUE) >= 3;
+    if (useMapSpawns)
+        Map_GetSpawn(PlayerTeam::RED, 0, &m_PlayerSpawnPos, &m_PlayerSpawnYaw);
+
     // Must match the PlayerFps spawn in Game_Initialize.
     m_PlayerState.tickId = 0;
-    m_PlayerState.position = { -7.0f, 0.0f, -7.0f };  // Corner spawn
+    m_PlayerState.position = m_PlayerSpawnPos;
     m_PlayerState.velocity = { 0.0f, 0.0f, 0.0f };
-    m_PlayerState.yaw = 0.0f;
+    m_PlayerState.yaw = m_PlayerSpawnYaw;
     m_PlayerState.pitch = 0.0f;
     m_PlayerState.stateFlags = NetStateFlags::IS_GROUNDED;
     m_PlayerState.health = 200;
@@ -86,14 +96,25 @@ void MockServer::Initialize(INetwork* pNetwork, CollisionWorld* pCollisionWorld)
             phase = static_cast<float>(k);
         }
 
+        float yaw = (team == PlayerTeam::RED) ? 0.0f : 3.14159265f;
+        if (useMapSpawns)
+        {
+            // The local player holds RED index 0, so RED bots start at 1. Bots
+            // don't collide, so a point near geometry is only cosmetic.
+            const int count = Map_GetSpawnCount(team);
+            const int first = (team == PlayerTeam::RED) ? 1 : 0;
+            Map_GetSpawn(team, first + (i % (count - first > 0 ? count - first : 1)),
+                         &base, &yaw);
+        }
+
         b.team  = team;
         b.base  = base;
         b.phase = phase;
 
         NetPlayerState& s = b.state;
         s.position = base;
-        // RED (-Z side) faces +Z (yaw 0); BLUE (+Z side) faces -Z (yaw pi).
-        s.yaw = (team == PlayerTeam::RED) ? 0.0f : 3.14159265f;
+        // Compiled-in fallback: RED faces +Z, BLUE faces -Z; a map spawn overrides.
+        s.yaw = yaw;
         s.stateFlags = NetStateFlags::IS_GROUNDED;
         s.health = MAX_HEALTH;
         s.hitByPlayerId = 0xFF;
@@ -1036,7 +1057,8 @@ void MockServer::UpdatePlayerRespawn()
 
     m_PlayerRespawnTimer = 0.0;
     m_PlayerState.health = MAX_HEALTH;
-    m_PlayerState.position = { -7.0f, 0.0f, -7.0f };  // corner spawn (matches Initialize)
+    m_PlayerState.position = m_PlayerSpawnPos;
+    m_PlayerState.yaw      = m_PlayerSpawnYaw;
     m_PlayerState.velocity = { 0.0f, 0.0f, 0.0f };
     m_PlayerState.stateFlags &= ~(NetStateFlags::IS_DEAD | NetStateFlags::IS_FIRING |
                                   NetStateFlags::IS_RELOADING | NetStateFlags::IS_RELOAD_EMPTY |

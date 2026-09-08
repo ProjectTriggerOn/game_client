@@ -8,8 +8,11 @@
 #include "map.h"
 #include "map_io.h"
 #include "collision_world.h"
+#include "net_common.h"
 #include "cube.h"
 #include "mesh_field.h"
+#include "model.h"
+#include "model_catalog.h"
 #include "texture.h"
 #include "shader_3d.h"
 #include "light.h"
@@ -17,14 +20,33 @@
 #include "debug_ostream.h"
 #include <DirectXMath.h>
 #include <algorithm>
+#include <string>
 #include <vector>
 #include <cstring>
 
 using namespace DirectX;
 
 namespace {
-	struct BoxInstance { XMFLOAT3 position; XMFLOAT3 scale; };
+	struct BoxInstance {
+		XMFLOAT3 position;
+		XMFLOAT3 scale;
+		uint32_t textureId = 0;
+	};
+
+	// The MODEL* lives in the ModelCatalog cache, keyed by `asset`.
+	struct PropInstance {
+		std::string asset;
+		XMFLOAT3    pos;
+		XMFLOAT3    rot;    // euler radians, XMMatrixRotationRollPitchYaw order
+		XMFLOAT3    scale;
+	};
+
 	std::vector<BoxInstance> g_Boxes;
+	std::vector<PropInstance> g_Props;
+
+	// Box-brush texture palette, indexed by MapModelRef::textureId. Slot 0
+	// (stone) is the fallback for out-of-range ids and failed loads.
+	std::vector<int> g_BoxTexPalette;
 
 	int            g_CubeTexId = -1;
 	mapio::MapData g_LoadedMap;
@@ -76,6 +98,8 @@ namespace {
 			const mapio::MapLight* l = candidates[i];
 			const XMFLOAT3 pos{ l->pos[0], l->pos[1], l->pos[2] };
 			const XMFLOAT3 col{ l->color[0], l->color[1], l->color[2] };
+			// For point lights MapLight::intensity is the RANGE in metres and the
+			// colour is unscaled (unlike directional lights): dim the colour itself.
 			Light_SetPointLightWorldByCount(i, pos, l->intensity, col);
 		}
 	}
@@ -144,6 +168,33 @@ bool Map_GetDirectionalLight(DirectX::XMFLOAT3* outDir, DirectX::XMFLOAT3* outCo
 	return false;
 }
 
+// Spawns stay in map order so successive indices spread across a team's points.
+// map.h promises team 0 = RED / 1 = BLUE without including map_io.h; pin it.
+static_assert(mapio::TEAM_RED  == PlayerTeam::RED,  "team id mismatch");
+static_assert(mapio::TEAM_BLUE == PlayerTeam::BLUE, "team id mismatch");
+
+int Map_GetSpawnCount(uint8_t team) {
+	EnsureLoaded();
+	int n = 0;
+	for (const auto& s : g_LoadedMap.spawns)
+		if (s.team == team) n++;
+	return n;
+}
+
+bool Map_GetSpawn(uint8_t team, int index,
+                  DirectX::XMFLOAT3* outPos, float* outYaw) {
+	EnsureLoaded();
+	if (index < 0) return false;
+	for (const auto& s : g_LoadedMap.spawns) {
+		if (s.team != team) continue;
+		if (index-- > 0) continue;
+		if (outPos) *outPos = XMFLOAT3(s.x, s.y, s.z);
+		if (outYaw) *outYaw = s.yaw;
+		return true;
+	}
+	return false;
+}
+
 bool Map_HasEnvironment() {
 	EnsureLoaded();
 	// An all-zero MapEnv means "no env authored" (otherwise it would render as
@@ -158,36 +209,80 @@ bool Map_HasEnvironment() {
 
 void Map_Initialize() {
 	g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg");
+
+	// Slot 0 is stone (the fallback); slot ids are part of authored .map data.
+	// The yard draws its containers, crates and walls as FBX props, so the only
+	// brush texture it needs is the yard's concrete.
+	struct TexEntry { const wchar_t* path; };
+	const TexEntry kPalette[] = {
+		{ L"resource/texture/ground_concrete.png" },   // 1
+	};
+	g_BoxTexPalette.clear();
+	g_BoxTexPalette.push_back(g_CubeTexId);            // 0 => stone (default)
+	for (const auto& t : kPalette)
+		g_BoxTexPalette.push_back(Texture_LoadFromFile(t.path));
+
 	EnsureLoaded();
 
 	g_Boxes.clear();
+	g_Props.clear();
 	for (const auto& m : g_LoadedMap.models) {
-		// Box brushes only in this phase; FBX props ("asset" != "__box__")
-		// are placed by the editor.
-		if (std::strncmp(m.asset, "__box__", sizeof("__box__")) != 0) continue;
+		if (std::strncmp(m.asset, "__box__", sizeof("__box__")) != 0) {
+			// FBX prop: the MODEL* resolves lazily in Map_Draw via ModelCatalog.
+			g_Props.push_back({ m.asset,
+			                    { m.pos[0], m.pos[1], m.pos[2] },
+			                    { m.rotEuler[0], m.rotEuler[1], m.rotEuler[2] },
+			                    { m.scale[0], m.scale[1], m.scale[2] } });
+			continue;
+		}
 		g_Boxes.push_back({ { m.pos[0], m.pos[1], m.pos[2] },
-		                    { m.scale[0], m.scale[1], m.scale[2] } });
+		                    { m.scale[0], m.scale[1], m.scale[2] },
+		                    m.textureId });
 	}
+
+	// Shared with the editor; safe to call repeatedly. Finalize is editor-owned
+	// so the runtime never releases the cache mid-session.
+	ModelCatalog_Init("resource/model");
 
 	// Point lights only; directional lights are read via Map_GetDirectionalLight.
 	Map_UploadPointLights({ 0.0f, 0.0f, 0.0f });
+
+	const size_t propCount = g_Props.size();
+	if (propCount > 0) {
+		hal::dout << "Map_Initialize() : " << propCount << " FBX props queued"
+		          << std::endl;
+	}
 }
 
 void Map_Finalize() {
 	g_Boxes.clear();
+	g_Props.clear();
 }
 
-//-----------------------------------------------------------------------------
-// Draw — ground + all box brushes (scale honored; unit boxes match the old grid)
-//-----------------------------------------------------------------------------
 void Map_Draw() {
+	// MeshField_Draw ignores this matrix and draws at y = 0 (default.map's
+	// floor); a map with its own ground must sit clear of y = 0 or it z-fights.
 	XMMATRIX mtxW = XMMatrixTranslation(0.0f, -1.0f, 0.0f);
 	MeshField_Draw(mtxW);
 
 	for (const auto& b : g_Boxes) {
 		mtxW = XMMatrixScaling(b.scale.x, b.scale.y, b.scale.z)
 		     * XMMatrixTranslation(b.position.x, b.position.y, b.position.z);
-		Cube_Draw(g_CubeTexId, mtxW);
+		// Unknown ids and failed slots fall back to stone.
+		int texId = g_CubeTexId;
+		if (b.textureId < g_BoxTexPalette.size() && g_BoxTexPalette[b.textureId] >= 0)
+			texId = g_BoxTexPalette[b.textureId];
+		Cube_Draw(texId, mtxW);
+	}
+
+	// ModelCatalog_Get returns (and caches) nullptr for failed loads; skip them.
+	for (const auto& p : g_Props) {
+		MODEL* model = ModelCatalog_Get(p.asset.c_str());
+		if (!model) continue;
+		mtxW = XMMatrixScaling(p.scale.x, p.scale.y, p.scale.z)
+		     * XMMatrixRotationRollPitchYaw(p.rot.x, p.rot.y, p.rot.z)
+		     * XMMatrixTranslation(p.pos.x, p.pos.y, p.pos.z);
+		ModelDraw(model, mtxW);
 	}
 }
 

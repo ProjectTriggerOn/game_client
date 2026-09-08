@@ -7,6 +7,10 @@
 # "remote" ENet to remote_host
 mode = "mock"
 
+# resource/maps/<name>.map. In local/remote mode it must match the server's
+# --map: the handshake compares collision checksums.
+map = "yard"
+
 server_port = 7777
 
 local_host  = "127.0.0.1"

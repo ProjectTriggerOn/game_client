@@ -129,6 +129,10 @@ private:
     double   m_FireTimer = 0.0;
     double   m_PlayerRespawnTimer = 0.0;  // counts down while the player IS_DEAD
 
+    // Taken from the map when it authors enough spawns, else this corner.
+    DirectX::XMFLOAT3 m_PlayerSpawnPos = { -7.0f, 0.0f, -7.0f };
+    float             m_PlayerSpawnYaw = 0.0f;
+
     // Mirrors GameServer::PlayerData.recoil: advanced per shot in ProcessFiring,
     // decayed per tick, copied into m_PlayerState for the snapshot.
     RecoilMath::RecoilState m_PlayerRecoil{};
