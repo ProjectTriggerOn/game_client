@@ -1,13 +1,14 @@
-//=============================================================================
-// recoil_math.h — recoil: shared pure math.
-// MIRRORED: game_server/Network/recoil_math.h — MUST BE KEPT IN SYNC
-// (same discipline as net_common.h; no wire version negotiation exists).
-// Pure functions, no state, no I/O. Angles in radians unless Deg suffix.
-// Deterministic: pattern idx = (fireCounter-1) % PATTERN_LEN; no RNG —
-// server and client independently compute the same trajectory.
-// punch = visual-only (decays to zero, never touches player yaw/pitch);
-// shotKick = tiny real component; bloom = spread growth (main control).
-//=============================================================================
+// Recoil math shared with the server. Mirrored in
+// game_server/Network/recoil_math.h; keep in sync (there is no version check).
+// Angles in radians unless suffixed Deg.
+//
+// No RNG: server and client compute the same trajectory from fireCounter.
+// Everything is bit-exact except RecoilConeOffset's sin/cos, where MSVC's CRT
+// and glibc differ by up to 1 ULP (measured 4.7e-10 rad), far too small to
+// flip a hit against the 1.8 deg cone.
+//
+// punch: visual only, decays to zero, never written to the player's yaw/pitch.
+// shotKick: small real component. bloom: spread growth, the main control.
 #pragma once
 
 #include "net_common.h"
