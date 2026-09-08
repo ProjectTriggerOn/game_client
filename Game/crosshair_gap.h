@@ -19,17 +19,14 @@ constexpr float GAP_BASE_PX = 4.0f;
 // 12° PUNCH_MAX, which would push the arms off-screen.
 constexpr float GAP_MAX_PX = 36.0f;
 
-//-----------------------------------------------------------------------------
-// GapTargetPixels — the inner gap the crosshair eases toward, derived from the
-// shooter's recoil pool. Owning the choice of punch component here (rather
-// than taking a pre-summed offset from the camera) is the point: the camera
-// stores punch+shotKick, and shotKick must never reach the gap.
-//-----------------------------------------------------------------------------
+// The inner gap the crosshair eases toward. Takes the recoil state rather than
+// the camera's punch+shotKick sum because shotKick must never reach the gap.
+// moveFactor: RecoilMath::MoveFactorFromVelocity, the same term the server uses.
 inline float GapTargetPixels(const RecoilMath::RecoilState& rs,
-                             uint8_t teamId, bool ads)
+                             uint8_t teamId, bool ads, float moveFactor)
 {
     const float spreadRad =
-        RecoilMath::RecoilSpreadRadians(teamId, ads, rs.bloomDeg, 0.0f);
+        RecoilMath::RecoilSpreadRadians(teamId, ads, rs.bloomDeg, moveFactor);
     // Decaying punch only: shotKick is a permanent aim offset the camera
     // already follows, and summing it would pin the gap at GAP_MAX.
     const float punchRad = rs.punchPitch;

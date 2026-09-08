@@ -48,6 +48,18 @@ inline float PunchEnvelope(uint16_t burstIdx)
     return ENV[burstIdx < 4 ? burstIdx : 3];
 }
 
+// The 0..1 movement term for RecoilSpreadRadians. Horizontal speed only, so a
+// jump doesn't widen the cone. Feed it NetPlayerState::velocity (the
+// reconciled, broadcast value) so the client's crosshair and the server's ray
+// agree. Clamped because air-strafe can exceed MAX_RUN_SPEED.
+inline float MoveFactorFromVelocity(float velX, float velZ)
+{
+    const float speed = std::sqrt(velX * velX + velZ * velZ);
+    const float f = speed / PhysicsConfig::MAX_RUN_SPEED;
+    if (f < 0.0f) return 0.0f;
+    return f > 1.0f ? 1.0f : f;
+}
+
 // Aim-cone half-angle for a shot. moveFactor (0 = still, 1 = full run) scales
 // the base cone (up to x1.5 hip, x1.3 ADS); bloom is added unscaled.
 // No default argument and no 3-arg overload: together they make a 3-arg call
@@ -80,23 +92,11 @@ inline void RecoilConeOffset(float spreadRad, uint16_t fireCounter,
     outDPitch = r * std::cos(ang);
 }
 
-//-----------------------------------------------------------------------------
-// RecoilAdvance — integrate one recoil step.
-//   newlyFired: a shot resolved on this call → apply per-shot punch/kick/bloom
-//     and record rs.lastFireTime = nowSec. Punch pitch is hard-capped at
-//     RecoilConfig::PUNCH_MAX_DEG (yaw is a zigzag alternation — naturally
-//     bounded, not capped).
-//   nowSec: caller's absolute clock (s). Punch & bloom decay runs ONLY when
-//     nowSec - rs.lastFireTime >= RecoilConfig::FIRE_SUSPEND_DECAY_S — i.e.
-//     after the trigger has been released for 0.25s. While a burst is landing
-//     (shots closer together than that) punch does NOT decay, so a whole mag
-//     accumulates; recovery starts once the trigger is released.
-//     A never-fired pool (lastFireTime = -inf) decays unconditionally.
-//   dt: elapsed time since this pool's previous advance (frame-rate
-//     independent; server ticks and client frames share the same formula).
-//   shotKick is intentionally NOT decayed — it is the accumulated real
-//   trajectory component and is broadcast for reconciliation.
-//-----------------------------------------------------------------------------
+// One recoil step. newlyFired applies this shot's punch, kick and bloom (yaw
+// zigzags, so it needs no cap). Punch and bloom decay only once nowSec is
+// FIRE_SUSPEND_DECAY_S past the last shot, so a burst accumulates. dt is the
+// time since this state's previous advance; server ticks and client frames use
+// the same formula. shotKick never decays.
 inline void RecoilAdvance(RecoilState& rs, uint8_t teamId, uint16_t fireCounter,
                           bool ads, bool newlyFired, float dt, double nowSec)
 {
@@ -113,6 +113,9 @@ inline void RecoilAdvance(RecoilState& rs, uint8_t teamId, uint16_t fireCounter,
         rs.shotKickPitch += w.realKickPitchDeg * kDegToRad;
         rs.bloomDeg       = std::fmin(rs.bloomDeg + w.bloomPerShotDeg, w.bloomMaxDeg);
         rs.punchPitch     = std::fmin(rs.punchPitch, RecoilConfig::PUNCH_MAX_DEG * kDegToRad);
+        // shotKick never decays, so it needs its own cap.
+        rs.shotKickPitch  = std::fmin(rs.shotKickPitch,
+                                      RecoilConfig::SHOTKICK_MAX_DEG * kDegToRad);
     }
     if (nowSec - rs.lastFireTime >= RecoilConfig::FIRE_SUSPEND_DECAY_S)
     {

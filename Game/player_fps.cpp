@@ -986,12 +986,6 @@ DirectX::XMFLOAT3 PlayerFps::GetEyePosition() const
 	return eyePos;
 }
 
-float PlayerFps::GetSpreadRadians() const
-{
-	const bool ads = IsADS();
-	return RecoilMath::RecoilSpreadRadians(m_TeamId, ads, m_Recoil.bloomDeg, 0.0f);
-}
-
 bool PlayerFps::IsADS() const
 {
 	const WeaponState ws = m_StateMachine->GetWeaponState();
@@ -1118,11 +1112,11 @@ void PlayerFps::ResimulateFromTick(uint32_t serverTick)
 
 void PlayerFps::ApplyPhysicsTick(float worldInputX, float worldInputZ, uint32_t buttons, float dt)
 {
-	// ========================================================================
-	// Movement parameters (match server)
-	// ========================================================================
-	constexpr float MAX_WALK_SPEED = 5.0f;
-	constexpr float MAX_RUN_SPEED  = 8.0f;
+	// Must match the server. Speeds come from PhysicsConfig, shared with the server
+	// and the mock: RecoilMath::MoveFactorFromVelocity divides by MAX_RUN_SPEED, so a
+	// local copy could desync the spread cone.
+	constexpr float MAX_WALK_SPEED = PhysicsConfig::MAX_WALK_SPEED;
+	constexpr float MAX_RUN_SPEED  = PhysicsConfig::MAX_RUN_SPEED;
 	constexpr float GROUND_ACCEL   = 50.0f;
 	constexpr float AIR_ACCEL      = 2.0f;
 	constexpr float GRAVITY        = 20.0f;

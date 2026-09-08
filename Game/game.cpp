@@ -596,8 +596,12 @@ void Game_Draw()
 		// between ADS and HIP (1.2° -> 0.2° base cone); smoothing absorbs that pop
 		// and damps frame-to-frame jitter.
 		static float s_gap = Crosshair::GAP_BASE_PX;
+		// Movement term from the player's own velocity via the same helper the
+		// server uses, so the gap shows the cone the server will actually use.
+		const DirectX::XMFLOAT3& vel = g_PlayerFps->GetVelocity();
+		const float moveFactor = RecoilMath::MoveFactorFromVelocity(vel.x, vel.z);
 		const float gapTarget = Crosshair::GapTargetPixels(
-			g_PlayerFps->GetRecoilState(), g_PlayerFps->GetTeam(), ads);
+			g_PlayerFps->GetRecoilState(), g_PlayerFps->GetTeam(), ads, moveFactor);
 		s_gap += (gapTarget - s_gap) * 0.2f;
 		// Clamp the eased state itself so recovery eases down from the visible cap.
 		s_gap = Crosshair::ClampGap(s_gap);

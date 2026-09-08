@@ -325,11 +325,10 @@ void MockServer::SimulatePhysics()
 {
     const float dt = static_cast<float>(TICK_DURATION);
     
-    // ========================================================================
-    // MOVEMENT PARAMETERS
-    // ========================================================================
-    constexpr float MAX_WALK_SPEED = 5.0f;    // Walking speed
-    constexpr float MAX_RUN_SPEED  = 8.0f;    // Sprinting speed
+    // From PhysicsConfig, shared with client prediction, the real server and
+    // the recoil spread; a local copy could desync them.
+    constexpr float MAX_WALK_SPEED = PhysicsConfig::MAX_WALK_SPEED;
+    constexpr float MAX_RUN_SPEED  = PhysicsConfig::MAX_RUN_SPEED;
     constexpr float GROUND_ACCEL   = 50.0f;   // high: snappy ground control
     constexpr float AIR_ACCEL      = 2.0f;    // low: limited air control
     constexpr float GRAVITY        = 20.0f;   // heavy, quick jumps
@@ -652,8 +651,12 @@ void MockServer::ProcessFiring()
     // deterministic cone offset. Same formula as GameServer::ProcessFiring.
     float dPitch = 0.0f, dYaw = 0.0f;
     RecoilMath::RecoilTotalOffsets(m_PlayerRecoil, dPitch, dYaw);
+    // From the authoritative velocity, which the client's crosshair also reads
+    // from the snapshot, so both sides get the same cone.
+    const float moveFactor = RecoilMath::MoveFactorFromVelocity(
+        m_PlayerState.velocity.x, m_PlayerState.velocity.z);
     const float spread = RecoilMath::RecoilSpreadRadians(
-        LOCAL_PLAYER_TEAM, adsShot, m_PlayerRecoil.bloomDeg, 0.0f);
+        LOCAL_PLAYER_TEAM, adsShot, m_PlayerRecoil.bloomDeg, moveFactor);
     float coneDP = 0.0f, coneDY = 0.0f;
     RecoilMath::RecoilConeOffset(spread, m_PlayerState.fireCounter, coneDP, coneDY);
     const float aimYaw   = m_PlayerState.yaw + dYaw + coneDY;
