@@ -241,7 +241,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 		uint16_t serverPort = static_cast<uint16_t>(Config::GetInstance().ServerPort());
 
 		g_ENetNetwork.SetServerAddress(serverHost.c_str(), serverPort);
+		// Host only, no connection: joining is BeginJoinSession, so a client on
+		// the title menu is not counted as a player.
 		g_ENetNetwork.Initialize();
+		// Before any join: a MAP_INFO checksum mismatch drops the peer.
 		g_ENetNetwork.SetExpectedMapChecksum(Map_GetCollisionChecksum());
 		g_pNetwork = &g_ENetNetwork;
 #if defined(_DEBUG)
@@ -261,6 +264,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 		g_MockServer.Initialize(&g_MockNetwork, Game_GetCollisionWorld());
 		g_pNetwork = &g_MockNetwork;
 		g_pMockServer = &g_MockServer;
+	}
+
+	// Booting straight into the game scene skips the PLAY button that joins.
+	if (Scene_GetCurrent() == SCENE_GAME && g_pNetwork)
+	{
+		g_pNetwork->BeginJoinSession();
 	}
 
 	static InputProducer g_InputProducer;

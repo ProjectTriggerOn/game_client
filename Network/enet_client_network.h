@@ -37,13 +37,14 @@ public:
     uint32_t GetPacketLoss() const override;
     bool IsConnected() const override { return m_IsConnected; }
 
-    // Match-room membership (see INetwork). Non-blocking: LeaveSession drops the
-    // peer without waiting for an ack, BeginRematch only kicks off the new
-    // handshake, PollEvents completes it, and IsRematchSettled reports when the
-    // caller may stop waiting - on success OR on give-up.
+    // See INetwork. IsJoinSettled is true on success or on give-up.
     void LeaveSession() override;
-    void BeginRematch() override;
-    bool IsRematchSettled() const override { return !m_Rematching; }
+    void BeginJoinSession() override;
+    bool IsJoinSettled() const override { return m_JoinPhase == JoinPhase::Idle; }
+
+    // Cap on the undrained snapshot backlog: only the game scene drains it, so
+    // any other scene would accumulate forever. The oldest is dropped first.
+    static constexpr size_t MAX_QUEUED_SNAPSHOTS = 64;   // 2s @ 32Hz
 
     // ENet-specific
     void PollEvents();
@@ -64,6 +65,20 @@ public:
 #endif
 
 private:
+    // Ask the server for a seat in the match. Sent once the map check passes,
+    // never at connect time (see PacketType::JOIN_REQUEST).
+    void SendJoinRequest();
+
+    // Join phases: transport connect, map check (MAP_INFO carries the server's
+    // collision checksum; a wrong map drops out before taking a room slot),
+    // JOIN_REQUEST, then the server's first snapshot, which is its answer.
+    enum class JoinPhase : uint8_t {
+        Idle,          // nothing in flight - settled
+        Connecting,    // waiting for the ENet CONNECT event
+        VerifyingMap,  // connected; waiting for MAP_INFO
+        AwaitingWorld, // JOIN_REQUEST sent; waiting for the first snapshot
+    };
+
     ENetHost* m_pClient;
     ENetPeer* m_pServerPeer;
 
@@ -81,11 +96,10 @@ private:
     // Checksum of the locally loaded map (0 = don't verify).
     uint32_t m_ExpectedMapChecksum = 0;
 
-    // Rematch handshake in flight. m_RematchDeadlineMs is an enet_time_get()
-    // stamp; PollEvents gives up past it so a dead server cannot pin the
-    // caller's loading curtain up forever.
-    bool     m_Rematching = false;
-    uint32_t m_RematchDeadlineMs = 0;
+    // m_JoinDeadlineMs is an enet_time_get() stamp; past it PollEvents settles
+    // disconnected so a dead server cannot pin the loading curtain.
+    JoinPhase m_JoinPhase = JoinPhase::Idle;
+    uint32_t  m_JoinDeadlineMs = 0;
 
 #if defined(_DEBUG)
     bool      m_FloodActive = false;

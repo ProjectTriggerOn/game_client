@@ -7,7 +7,7 @@
 #include "impact_fx.h"
 #include "display_manager.h"
 #include "audio.h"
-#include "i_network.h"   // INetwork::BeginRematch for game.nextMatch
+#include "i_network.h"   // INetwork::BeginJoinSession for game.startLocalGame / nextMatch
 
 #include <Ultralight/View.h>
 #include <AppCore/JSHelpers.h>
@@ -37,13 +37,10 @@ namespace {
 
 using namespace ultralight;
 
-// Curtain gate for game.nextMatch (see SceneTransition_Reload). A plain function
-// pointer polling global state, which is the contract scene.h documents. True
-// when the rematch handshake has settled - connected, refused or timed out - so
-// a dead server lifts the curtain on a disconnected client instead of pinning it
-// up until the transition's safety cap.
-bool RematchSettled() {
-    return !g_pNetwork || g_pNetwork->IsRematchSettled();
+// Curtain gate for entering the world: true once the join has settled (seated,
+// refused or timed out), so a dead server still lifts the curtain.
+bool JoinSettled() {
+    return !g_pNetwork || g_pNetwork->IsJoinSettled();
 }
 
 ultralight::View* g_bridgeView = nullptr;
@@ -207,33 +204,26 @@ void Register(ultralight::View* view) {
 
     game["startLocalGame"] = (JSCallback)[](const JSObject&, const JSArgs&) {
         DebugLog("[UI:bridge] game.startLocalGame", "");
-        // Masked transition: the loading curtain covers the screen, the swap to
-        // SCENE_GAME (and its heavy Game_Initialize) happens while black, then the
-        // game is revealed. Game_Initialize sets GameState=PLAY and re-arms the
-        // mock session; UIPolicy_Apply derives the HUD page + level.
-        SceneTransition_To(SCENE_GAME);
+        // The session is joined here, not at boot: the server counts joined
+        // peers, so a player idling on the title menu must not hold a seat.
+        // The curtain stays up until the join settles.
+        if (g_pNetwork) g_pNetwork->BeginJoinSession();
+        SceneTransition_To(SCENE_GAME, &JoinSettled);
     };
 
     game["nextMatch"] = (JSCallback)[](const JSObject&, const JSArgs&) {
         DebugLog("[UI:bridge] game.nextMatch", "");
-        // Leave the finished match and join a fresh one on the same server.
-        // The handshake is asynchronous (see INetwork::BeginRematch), so the
-        // curtain-up hold is gated on it rather than on a fixed time: the
-        // player never sees a half-connected world, and the frame loop keeps
-        // pumping the window and audio throughout.
-        //
-        // Kicked off HERE rather than at the swap because the world is already
-        // frozen on the result screen - dropping the peer during the cover fade
-        // changes nothing on screen. Scene_Reload's Game_Finalize +
-        // Game_Initialize then rebuilds every client-side match tracker
-        // (scoreboard, kill-feed dedup, audio state) behind the black frame.
-        if (g_pNetwork) g_pNetwork->BeginRematch();
-        SceneTransition_Reload(&RematchSettled);
+        // Rejoin before the swap: the world is already frozen on the result
+        // screen, and the reload rebuilds every match tracker behind the curtain.
+        if (g_pNetwork) g_pNetwork->BeginJoinSession();
+        SceneTransition_Reload(&JoinSettled);
     };
 
     game["returnToTitle"] = (JSCallback)[](const JSObject&, const JSArgs&) {
         DebugLog("[UI:bridge] game.returnToTitle", "");
-        // TODO(lobby): network teardown when leaving a live game.
+        // Give the seat back, or the absent player still counts toward
+        // MatchConfig::MIN_PLAYERS.
+        if (g_pNetwork) g_pNetwork->LeaveSession();
         SceneTransition_To(SCENE_TITLE);
     };
 
