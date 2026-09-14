@@ -32,20 +32,12 @@ public:
     virtual uint32_t GetPacketLoss() const { return 0; }
     virtual bool IsConnected() const { return true; }
 
-    //-------------------------------------------------------------------------
-    // Match-room membership. A finished match leaves the client on the result
-    // screen, and being ON that screen must not count as occupying the server's
-    // room - otherwise one player pressing NEXT MATCH reaches the minimum
-    // player count on their own and drags everyone still reading the scoreboard
-    // into the next round. So the client LEAVES when the match ends, and
-    // rejoining is what the button does.
-    //
-    // Both are non-blocking: the caller hides the gap behind the loading curtain
-    // and polls IsRematchSettled to know when to lift it. The mock network has
-    // no session to leave or rejoin, so it no-ops and settles immediately - the
-    // client-side reset in Game_Initialize is the whole rematch there.
-    //-------------------------------------------------------------------------
+    // Match-room membership, separate from the transport connection: a client on
+    // a menu must not hold a room slot, or idle clients could start a match among
+    // themselves. Join on PLAY / NEXT MATCH, leave on returning to a menu.
+    // Non-blocking: poll IsJoinSettled before lifting the loading curtain. The
+    // mock has no room, so it no-ops and settles immediately.
     virtual void LeaveSession() {}
-    virtual void BeginRematch() {}
-    virtual bool IsRematchSettled() const { return true; }
+    virtual void BeginJoinSession() {}
+    virtual bool IsJoinSettled() const { return true; }
 };

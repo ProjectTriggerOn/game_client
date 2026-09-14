@@ -9,10 +9,9 @@
 #include <queue>
 
 namespace {
-// Budget for a rematch handshake before we give up and let the caller carry on
-// disconnected. Matches Initialize()'s blocking wait so both paths fail over on
-// the same timescale.
-constexpr uint32_t REMATCH_TIMEOUT_MS = 5000;
+// Budget for the whole join handshake (transport, map check, first snapshot)
+// before giving up and carrying on disconnected.
+constexpr uint32_t JOIN_TIMEOUT_MS = 5000;
 } // namespace
 
 ENetClientNetwork::ENetClientNetwork()
@@ -37,6 +36,8 @@ void ENetClientNetwork::SetServerAddress(const char* host, uint16_t port)
     m_ServerPort = port;
 }
 
+// Brings up the ENet host but does NOT connect: the process boots to the title
+// menu, and a connected client counts toward the match. See BeginJoinSession.
 void ENetClientNetwork::Initialize()
 {
     if (enet_initialize() != 0)
@@ -50,35 +51,6 @@ void ENetClientNetwork::Initialize()
     {
         enet_deinitialize();
         return;
-    }
-
-    // Resolve server address
-    ENetAddress address;
-    enet_address_set_host(&address, m_ServerHost.c_str());
-    address.port = m_ServerPort;
-
-    // Initiate connection (2 channels, no extra data)
-    m_pServerPeer = enet_host_connect(m_pClient, &address, 2, 0);
-    if (!m_pServerPeer)
-    {
-        enet_host_destroy(m_pClient);
-        m_pClient = nullptr;
-        enet_deinitialize();
-        return;
-    }
-
-    // Wait up to 5 seconds for the connection to succeed
-    ENetEvent event;
-    if (enet_host_service(m_pClient, &event, 5000) > 0 &&
-        event.type == ENET_EVENT_TYPE_CONNECT)
-    {
-        m_IsConnected = true;
-    }
-    else
-    {
-        // Connection failed - reset peer
-        enet_peer_reset(m_pServerPeer);
-        m_pServerPeer = nullptr;
     }
 
     m_TotalInputsSent = 0;
@@ -115,7 +87,7 @@ void ENetClientNetwork::Finalize()
 
     m_pServerPeer = nullptr;
     m_IsConnected = false;
-    m_Rematching = false;
+    m_JoinPhase = JoinPhase::Idle;
 
     if (m_pClient)
     {
@@ -138,16 +110,18 @@ void ENetClientNetwork::PollEvents()
         {
         case ENET_EVENT_TYPE_CONNECT:
             m_IsConnected = true;
-            m_Rematching = false;   // handshake completed; curtain may lift
+            // A peer, not a seat: the server holds us as a spectator until the
+            // map check passes and we send JOIN_REQUEST.
+            if (m_JoinPhase == JoinPhase::Connecting)
+                m_JoinPhase = JoinPhase::VerifyingMap;
             break;
 
         case ENET_EVENT_TYPE_DISCONNECT:
             m_IsConnected = false;
             m_pServerPeer = nullptr;
-            // ENet also reports a connection ATTEMPT that timed out this way,
-            // so a failed rematch settles here rather than waiting out the
-            // deadline below.
-            m_Rematching = false;
+            // Also how a timed-out connect attempt and a checksum mismatch
+            // come back, so a failed join settles here, not at the deadline.
+            m_JoinPhase = JoinPhase::Idle;
             break;
 
         case ENET_EVENT_TYPE_RECEIVE:
@@ -162,7 +136,16 @@ void ENetClientNetwork::PollEvents()
                     Snapshot snap;
                     std::memcpy(&snap, event.packet->data + 1, sizeof(Snapshot));
 
+                    // The server only broadcasts to joined players, so the
+                    // first snapshot is the answer to JOIN_REQUEST.
+                    if (m_JoinPhase == JoinPhase::AwaitingWorld)
+                        m_JoinPhase = JoinPhase::Idle;
+
                     std::lock_guard<std::mutex> lock(m_SnapshotMutex);
+                    // Drop the oldest when full: each snapshot is a whole
+                    // world state, so only history is lost.
+                    while (m_SnapshotQueue.size() >= MAX_QUEUED_SNAPSHOTS)
+                        m_SnapshotQueue.pop();
                     m_SnapshotQueue.push(snap);
                     m_TotalSnapshotsReceived++;
                 }
@@ -173,6 +156,8 @@ void ENetClientNetwork::PollEvents()
                     std::memcpy(&info, event.packet->data + 1, sizeof(MapInfo));
                     if (m_ExpectedMapChecksum != 0 && info.checksum != m_ExpectedMapChecksum)
                     {
+                        // Leave before joining, so a wrong-map client never
+                        // takes a room slot or counts toward MIN_PLAYERS.
                         printf("[MAP] ERROR: checksum mismatch! server '%s' cksum=%08x local=%08x - disconnecting.\n",
                                info.name, info.checksum, m_ExpectedMapChecksum);
                         enet_peer_disconnect(event.peer, 0);
@@ -180,6 +165,8 @@ void ENetClientNetwork::PollEvents()
                     else
                     {
                         printf("[MAP] verified map '%s' cksum=%08x\n", info.name, info.checksum);
+                        if (m_JoinPhase == JoinPhase::VerifyingMap)
+                            SendJoinRequest();
                     }
                 }
             }
@@ -192,28 +179,38 @@ void ENetClientNetwork::PollEvents()
         }
     }
 
-    // Give up on a handshake that never produced either event (server gone
-    // dark). Settling here lets the caller's loading curtain lift on a
-    // disconnected-but-responsive client instead of hanging on the safety cap.
-    if (m_Rematching && ENET_TIME_GREATER_EQUAL(enet_time_get(), m_RematchDeadlineMs))
+    // Give up on a handshake stalled at any phase (no CONNECT, no MAP_INFO, or no
+    // first snapshot) so the curtain lifts on a disconnected client; PLAY retries.
+    if (m_JoinPhase != JoinPhase::Idle &&
+        ENET_TIME_GREATER_EQUAL(enet_time_get(), m_JoinDeadlineMs))
     {
         if (m_pServerPeer)
         {
             enet_peer_reset(m_pServerPeer);
             m_pServerPeer = nullptr;
         }
-        m_Rematching = false;
-        printf("[NET] rematch handshake timed out after %ums\n", REMATCH_TIMEOUT_MS);
+        m_IsConnected = false;
+        m_JoinPhase = JoinPhase::Idle;
+        printf("[NET] join handshake timed out after %ums\n", JOIN_TIMEOUT_MS);
     }
 }
 
-//-----------------------------------------------------------------------------
-// LeaveSession - drop out of the server's match room, non-blocking
-//
-// Finalize()'s graceful disconnect waits up to 3 seconds for an ack; that is
-// fine at shutdown but not mid-session, where the frame loop still has to pump
-// the window and audio. The host itself is kept alive (see BeginRematch).
-//-----------------------------------------------------------------------------
+// "Put me in the match" (see PacketType::JOIN_REQUEST). Reliable: a dropped
+// join would leave the player in an empty world, never spawned.
+void ENetClientNetwork::SendJoinRequest()
+{
+    if (!m_pServerPeer) return;
+
+    uint8_t type = static_cast<uint8_t>(PacketType::JOIN_REQUEST);
+    ENetPacket* packet = enet_packet_create(&type, 1, ENET_PACKET_FLAG_RELIABLE);
+    if (!packet) return;
+
+    enet_peer_send(m_pServerPeer, 0, packet);
+    m_JoinPhase = JoinPhase::AwaitingWorld;
+}
+
+// Non-blocking, unlike Finalize's 3 s graceful disconnect: the frame loop must
+// keep running mid-session. The host is kept alive for the next join.
 void ENetClientNetwork::LeaveSession()
 {
     if (!m_pClient) return;   // never initialized (mock mode keeps the no-op)
@@ -227,7 +224,7 @@ void ENetClientNetwork::LeaveSession()
         m_pServerPeer = nullptr;
     }
     m_IsConnected = false;
-    m_Rematching = false;
+    m_JoinPhase = JoinPhase::Idle;
 
     // Leftover snapshots carry the old playerId and the ENDED match; the game
     // would read them as the next session.
@@ -238,24 +235,11 @@ void ENetClientNetwork::LeaveSession()
     }
 }
 
-//-----------------------------------------------------------------------------
-// BeginRematch - start rejoining the match room, non-blocking
-//
-// Initialize()'s handshake blocks the caller for up to 5 seconds. That is fine
-// once at boot, but not mid-session: the frame loop still has to pump the
-// window, audio and the loading curtain that is hiding this. So this only KICKS
-// OFF the handshake - PollEvents completes it and IsRematchSettled reports when
-// the wait is over.
-//
-// The host is reused rather than torn down: it was created with one outgoing
-// peer slot, and LeaveSession freeing the old peer releases that slot for this
-// connect. enet_initialize/deinitialize stay paired with Initialize/Finalize.
-//
-// LeaveSession has normally already run (the client leaves the room the moment
-// the match ends), but it is called again for the case where it has not - a
-// rematch pressed while still connected must not leave a second peer behind.
-//-----------------------------------------------------------------------------
-void ENetClientNetwork::BeginRematch()
+// Every way into the world (PLAY, NEXT MATCH) runs through here. Only kicks off
+// the handshake; PollEvents drives it and IsJoinSettled reports when it is over.
+// The host is reused: LeaveSession runs first and frees its one outgoing peer
+// slot, so a rejoin never leaves a second peer behind.
+void ENetClientNetwork::BeginJoinSession()
 {
     if (!m_pClient) return;   // never initialized (mock mode keeps the no-op)
 
@@ -266,8 +250,8 @@ void ENetClientNetwork::BeginRematch()
     address.port = m_ServerPort;
 
     m_pServerPeer = enet_host_connect(m_pClient, &address, 2, 0);
-    m_Rematching = (m_pServerPeer != nullptr);
-    m_RematchDeadlineMs = enet_time_get() + REMATCH_TIMEOUT_MS;
+    m_JoinPhase = (m_pServerPeer != nullptr) ? JoinPhase::Connecting : JoinPhase::Idle;
+    m_JoinDeadlineMs = enet_time_get() + JOIN_TIMEOUT_MS;
 
     m_TotalInputsSent = 0;
     m_TotalSnapshotsReceived = 0;
