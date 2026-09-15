@@ -480,11 +480,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	}
 	g_pNetwork = nullptr;
 
-#if defined(_DEBUG) || defined(DEBUG)
-
+	// Unconditional, like Collision_DebugInitialize: F1 draws it in Release too.
 	Collision_DebugFinalize();
-
-#endif
 
 	Cube_Finalize();
 

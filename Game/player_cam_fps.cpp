@@ -68,13 +68,8 @@ void PlayerCamFps_Initialize()
 		//               [](const ConfigValue& v) { g_Fov = XMConvertToRadians((float)v.AsFloat()); });
 	}
 
-	// Debug-only, like the sibling overlays in main.cpp and camera.cpp. The one consumer,
-	// PlayerCamFps_Debug, runs only under game.cpp's isDebugCollision, which Release
-	// defines as constexpr false — so this was built and destroyed undrawn on every
-	// game-scene entry. The "if (!g_DebugText) return;" in PlayerCamFps_Debug is what
-	// keeps it a safe no-op now; don't remove it.
-#if defined(_DEBUG) || defined(DEBUG)
-
+	// Built in Release too (the F1 overlay ships). PlayerCamFps_Debug's null
+	// guard covers a failed construction - don't remove it.
 	g_DebugText = new hal::DebugText(Direct3D_GetDevice(), Direct3D_GetDeviceContext(),
 		L"resource/texture/consolab_ascii_512.png",
 		Direct3D_GetBackBufferWidth(), Direct3D_GetBackBufferHeight(),
@@ -82,8 +77,6 @@ void PlayerCamFps_Initialize()
 		0, 0,
 		0.0f, 16.0f
 	);
-
-#endif // _DEBUG || DEBUG
 }
 
 void PlayerCamFps_Finalize()
@@ -235,20 +228,21 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 
 	std::stringstream ss;
 
-	// ---- Network Quality ----
+	// Fields are packed several to a line: the screen holds only ~33 lines, and
+	// a full lobby's remote list must still fit below the local readout.
 	ss << "=== Network ===\n";
 	if (g_pNetwork)
 	{
-		ss << "Connected: " << (g_pNetwork->IsConnected() ? "YES" : "NO") << "\n";
-		ss << "RTT: " << g_pNetwork->GetRTT() << "ms\n";
 		// ENet packetLoss is fixed-point (value / 65536 = fraction)
 		float lossPercent = g_pNetwork->GetPacketLoss() * 100.0f / 65536.0f;
-		ss << "PacketLoss: " << std::fixed << std::setprecision(1) << lossPercent << "%\n";
-		ss << "InputsSent: " << g_pNetwork->GetTotalInputsSent() << "\n";
-		ss << "SnapQueue: " << g_pNetwork->GetSnapshotQueueSize() << "\n";
+		ss << "Connected: " << (g_pNetwork->IsConnected() ? "YES" : "NO")
+		   << "   RTT: " << g_pNetwork->GetRTT() << "ms"
+		   << "   PacketLoss: " << std::fixed << std::setprecision(1) << lossPercent << "%\n";
+		ss << "InputsSent: " << g_pNetwork->GetTotalInputsSent()
+		   << "   SnapQueue: " << g_pNetwork->GetSnapshotQueueSize() << "\n";
 	}
-	ss << "SnapRate: " << g_NetDebugInfo.snapshotsPerSecond << "/s (expect 32)\n";
-	ss << "TickDelta: " << g_NetDebugInfo.tickDelta << " (expect 1)\n";
+	ss << "SnapRate: " << g_NetDebugInfo.snapshotsPerSecond << "/s (expect 32)"
+	   << "   TickDelta: " << g_NetDebugInfo.tickDelta << " (expect 1)\n";
 
 	// Lag compensation: the view tick we report in InputCmd.viewTick
 	{
@@ -275,68 +269,45 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 	ss << "\n=== Server (32Hz) ===\n";
 	if (g_NetDebugInfo.hasData)
 	{
-		ss << "ServerTick: " << g_NetDebugInfo.lastServerTick << "\n";
-		ss << "ServerTime: " << std::fixed << std::setprecision(1)
-		   << g_NetDebugInfo.lastServerTime << "s\n";
-
 		const NetPlayerState& srvState = g_NetDebugInfo.lastServerState;
-		ss << "ServerPos: " << std::fixed << std::setprecision(1)
+		ss << "Tick: " << g_NetDebugInfo.lastServerTick
+		   << "   Time: " << std::fixed << std::setprecision(1) << g_NetDebugInfo.lastServerTime << "s"
+		   << "   Pos: " << std::setprecision(1)
 		   << srvState.position.x << ", "
 		   << srvState.position.y << ", "
 		   << srvState.position.z << "\n";
 	}
 	else
 	{
-		ss << "Server: NO DATA\n";
+		ss << "NO DATA\n";
 	}
 
-	ss << "\n=== Correction ===\n";
-	ss << "Mode: " << Game_GetCorrectionMode() << "\n";
-	ss << "Error: " << std::fixed << std::setprecision(3) << Game_GetCorrectionError() << "m\n";
+	ss << "\n=== Correction ===  Mode: " << Game_GetCorrectionMode()
+	   << "   Error: " << std::fixed << std::setprecision(3) << Game_GetCorrectionError() << "m\n";
 
-	ss << "\n=== Input (C->S) ===\n";
 	extern InputProducer* g_pInputProducer;
+	ss << "=== Input (C->S) ===";
 	if (g_pInputProducer)
 	{
 		const InputCmd& cmd = g_pInputProducer->GetLastInputCmd();
-		ss << "MoveAxis: " << std::fixed << std::setprecision(1)
-		   << cmd.moveAxisX << ", " << cmd.moveAxisY << "\n";
-		ss << "Buttons: ";
+		ss << "  MoveAxis: " << std::fixed << std::setprecision(1)
+		   << cmd.moveAxisX << ", " << cmd.moveAxisY << "   Buttons: ";
 		if (cmd.buttons & InputButtons::FIRE) ss << "FIRE ";
 		if (cmd.buttons & InputButtons::ADS) ss << "ADS ";
 		if (cmd.buttons & InputButtons::JUMP) ss << "JUMP ";
 		if (cmd.buttons & InputButtons::SPRINT) ss << "SPRINT ";
 		if (cmd.buttons == InputButtons::NONE) ss << "NONE";
-		ss << "\n";
 	}
+	ss << "\n";
 
 	ss << "\n=== Player ===\n";
-	ss << "Team: " << (pf.GetTeam() == PlayerTeam::RED ? "RED" : "BLUE") << "\n";
-	ss << "Health: " << (int)pf.GetHealth() << "/200" << (pf.IsDead() ? " [DEAD]" : "") << "\n";
-	ss << "PlayerState: " << pf.GetPlayerState() << "\n";
-	ss << "WeaponState: " << pf.GetWeaponState() << "\n";
-	ss << "FireCounter: " << pf.GetFireCounter() << " (Srv: " << g_NetDebugInfo.lastServerState.fireCounter << ")\n";
+	ss << "Team: " << (pf.GetTeam() == PlayerTeam::RED ? "RED" : "BLUE")
+	   << "   Health: " << (int)pf.GetHealth() << "/200" << (pf.IsDead() ? " [DEAD]" : "")
+	   << "   " << pf.GetPlayerState() << " / " << pf.GetWeaponState()
+	   << "   FireCounter: " << pf.GetFireCounter() << " (Srv: " << g_NetDebugInfo.lastServerState.fireCounter << ")\n";
 
-	// ---- Remote Players ----
-	extern RemotePlayer g_RemotePlayers[];
-	extern bool g_RemotePlayerActive[];
-	for (int rpi = 0; rpi < MAX_PLAYERS; rpi++)
-	{
-		if (!g_RemotePlayerActive[rpi] || !g_RemotePlayers[rpi].IsActive()) continue;
-		RemotePlayer& rp = g_RemotePlayers[rpi];
-		ss << "\n=== RemotePlayer[" << rpi << "] ===\n";
-		ss << "Team: " << (rp.GetTeam() == PlayerTeam::RED ? "RED" : "BLUE") << "\n";
-		ss << "SyncMode: " << rp.GetSyncMode();
-		if (rp.IsStuck()) ss << " [STUCK!]";
-		ss << "\n";
-		ss << "Buffer: " << rp.GetBufferSize() << " snapshots\n";
-		ss << "LerpT: " << std::fixed << std::setprecision(3) << rp.GetLerpFactor() << "\n";
-		ss << "InterpDelay: " << std::fixed << std::setprecision(1) << (rp.GetInterpolationDelay() * 1000.0) << "ms\n";
-	}
-
-	// Audio readout: voice pressure is the first thing to go wrong once a
-	// firefight gets busy, and the last-derivation event count shows the
-	// snapshot derivation working — or storming — at a glance.
+	// Audio lines sit with the local player (the listener) so the variable-length
+	// remote list can't push them off-screen.
 	ss << "AUDIO " << (Audio_IsAvailable() ? "on" : "SILENT")
 	   << " voices=" << Audio_ActiveVoiceCount()
 	   << " events=" << Game_LastAudioEventCount() << "\n";
@@ -345,6 +316,29 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 	ss << "AUDIO listener pos=(" << std::fixed << std::setprecision(2)
 	   << g_CameraPosition.x << "," << g_CameraPosition.y << "," << g_CameraPosition.z
 	   << ") front=(" << g_CameraFront.x << "," << g_CameraFront.y << "," << g_CameraFront.z << ")\n";
+
+	// One line per remote so a full lobby (nine remotes) fits on screen.
+	extern RemotePlayer g_RemotePlayers[];
+	extern bool g_RemotePlayerActive[];
+	int activeRemotes = 0;
+	for (int rpi = 0; rpi < MAX_PLAYERS; rpi++)
+		if (g_RemotePlayerActive[rpi] && g_RemotePlayers[rpi].IsActive()) activeRemotes++;
+
+	ss << "\n=== Remotes (" << activeRemotes << ") ===\n";
+	for (int rpi = 0; rpi < MAX_PLAYERS; rpi++)
+	{
+		if (!g_RemotePlayerActive[rpi] || !g_RemotePlayers[rpi].IsActive()) continue;
+		RemotePlayer& rp = g_RemotePlayers[rpi];
+		// SyncMode is padded so the columns after it line up (modes are 4-6 chars).
+		ss << "[" << rpi << "] "
+		   << (rp.GetTeam() == PlayerTeam::RED ? "RED " : "BLU ")
+		   << std::left << std::setw(6) << rp.GetSyncMode() << std::right
+		   << " buf=" << rp.GetBufferSize()
+		   << " t=" << std::fixed << std::setprecision(2) << rp.GetLerpFactor()
+		   << " d=" << std::setprecision(0) << (rp.GetInterpolationDelay() * 1000.0) << "ms";
+		if (rp.IsStuck()) ss << " STUCK";
+		ss << "\n";
+	}
 
 	g_DebugText->SetText(ss.str().c_str());
 	g_DebugText->Draw();

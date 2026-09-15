@@ -49,12 +49,14 @@ namespace{
 	MODEL* g_pModel = nullptr;
 	MODEL_ANI* g_pModel0 = nullptr;
 	int g_OverlayTexId = -1;  // white texture; reused to draw the native crosshair
-#if defined(_DEBUG)
-	bool isDebugCam = false;
+	// The F1 net overlay ships in Release too: it only reports what the client
+	// was already told, so it is not a cheat surface.
 	bool isDebugCollision = false;
+#if defined(_DEBUG)
+	// Free-fly camera is Debug-only: it detaches the view from the simulated player.
+	bool isDebugCam = false;
 #else
 	constexpr bool isDebugCam = false;
-	constexpr bool isDebugCollision = false;
 #endif
 	PlayerFps* g_PlayerFps;
 	GameState g_GameState;
@@ -242,9 +244,9 @@ void Game_Update(double elapsed_time)
 
 	if (gameplayActive)
 	{
+		if (KeyLogger_IsTrigger(KK_F1)) isDebugCollision = !isDebugCollision;
 #if defined(_DEBUG)
 		if (KeyLogger_IsTrigger(KK_C))  isDebugCam = !isDebugCam;
-		if (KeyLogger_IsTrigger(KK_F1)) isDebugCollision = !isDebugCollision;
 #endif
 
 		g_PlayerFps->Update(elapsed_time);
@@ -534,7 +536,7 @@ void Game_Draw()
 	ImpactFx_SetCamera(mtxView);
 	ImpactFx_Draw();
 
-	// Debug draw: collision shapes (F3 toggle)
+	// Debug draw: collision shapes + the debug text overlay (F1 toggle)
 	if (isDebugCollision)
 	{
 		// Depth test off so outlines show through map objects.
