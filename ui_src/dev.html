@@ -3,6 +3,10 @@
   Browser dev entry point. Same as index.html except that dev/mock_bridge.js
   loads first to stub out game.* and add a dev overlay.
 
+  Keep the page divs in sync with index.html. router.js injects markup into
+  #page-<name> for every PAGES entry; a missing div makes init() fail and the
+  whole harness comes up blank with one "[Router] init failed" in the console.
+
   Serve it over HTTP (VS Code Live Server, or from the command line):
     cd game_client/ui_src
     python -m http.server 8000
@@ -10,6 +14,8 @@
 
   Opened via file://, fetch('pages/...') is blocked by CORS and the screen
   stays blank.
+
+  See dev/README.md.
 -->
 <html>
 <head>
@@ -20,6 +26,9 @@
     <link rel="stylesheet" href="pages/settings.css">
     <link rel="stylesheet" href="pages/game/hud.css">
     <link rel="stylesheet" href="pages/game/pause.css">
+    <link rel="stylesheet" href="pages/game/result.css">
+    <link rel="stylesheet" href="pages/editor.css">
+    <link rel="stylesheet" href="flood.css">
     <style>
         /* No 3D scene underneath in the browser, so give the transparent UI
            a dark backdrop. */
@@ -31,6 +40,34 @@
     <div id="page-settings" class="page hidden overlay"></div>
     <div id="page-hud"      class="page hidden"></div>
     <div id="page-pause"    class="page hidden overlay"></div>
+    <div id="page-result"   class="page hidden overlay"></div>
+    <div id="page-editor"   class="page hidden"></div>
+
+    <!-- Loading curtain (see index.html). Here only for styling; drive it from
+         the console with Curtain.show() / Curtain.hide(). -->
+    <div id="curtain">
+        <div class="curtain-spinner"></div>
+        <div class="curtain-label">LOADING</div>
+    </div>
+
+    <!-- Flood debug panel (see index.html). The mock bridge has no
+         setFloodDebug or getFloodStats, so here it is markup to style only. -->
+    <div id="flood-panel" class="hidden">
+        <h3>FLOOD DEBUG (F8)</h3>
+        <div class="row"><label><input type="checkbox" id="flood-on"> flood on</label></div>
+        <div class="row"><span>rate</span>
+            <input type="range" id="flood-rate" min="60" max="100000" step="60" value="2000">
+            <span id="flood-rate-val">2000</span>/s</div>
+        <div class="row"><span>mode</span>
+            <select id="flood-mode">
+                <option value="0">valid (L1/L3)</option>
+                <option value="1">junk (L3)</option>
+                <option value="2">oversized (L2)</option>
+            </select></div>
+        <div id="flood-readout">send 0/s   snap 0ms</div>
+        <div class="hint">fx = bullet holes / live particles</div>
+        <div class="hint">flood runs in background; F8 to close &amp; observe</div>
+    </div>
 
     <!-- Must load before router.js and the page JS so game.* exists when they start. -->
     <script src="dev/mock_bridge.js"></script>
@@ -39,6 +76,11 @@
     <script src="pages/settings.js"></script>
     <script src="pages/game/hud.js"></script>
     <script src="pages/game/pause.js"></script>
+    <script src="pages/game/result.js"></script>
+    <script src="pages/editor.js"></script>
+
+    <script src="flood.js"></script>
+
     <script src="router.js"></script>
 </body>
 </html>
