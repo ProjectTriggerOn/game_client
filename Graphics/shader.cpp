@@ -28,12 +28,10 @@ bool Shader_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 		return false;
 	}
 
-	// �f�o�C�X�ƃf�o�C�X�R���e�L�X�g�̕ۑ�
 	g_pDevice = pDevice;
 	g_pContext = pContext;
 
 
-	// ���O�R���p�C���ςݒ��_�V�F�[�_�[�̓ǂݍ���
 	std::ifstream ifs_vs("resource/shader/shader_vertex_2d.cso", std::ios::binary);
 
 	if (!ifs_vs) {
@@ -41,23 +39,20 @@ bool Shader_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 		return false;
 	}
 
-	// �t�@�C���T�C�Y��擾
-	ifs_vs.seekg(0, std::ios::end); // �t�@�C���|�C���^�𖖔��Ɉړ�
-	std::streamsize filesize = ifs_vs.tellg(); // �t�@�C���|�C���^�̈ʒu��擾�i�܂�t�@�C���T�C�Y�j
-	ifs_vs.seekg(0, std::ios::beg); // �t�@�C���|�C���^��擪�ɖ߂�
+	ifs_vs.seekg(0, std::ios::end);
+	std::streamsize filesize = ifs_vs.tellg();
+	ifs_vs.seekg(0, std::ios::beg);
 
-	// �o�C�i���f�[�^��i�[���邽�߂̃o�b�t�@��m��
 	unsigned char* vsbinary_pointer = new unsigned char[filesize];
 	
-	ifs_vs.read((char*)vsbinary_pointer, filesize); // �o�C�i���f�[�^��ǂݍ���
-	ifs_vs.close(); // �t�@�C�������
+	ifs_vs.read((char*)vsbinary_pointer, filesize);
+	ifs_vs.close();
 
-	// ���_�V�F�[�_�[�̍쐬
 	hr = g_pDevice->CreateVertexShader(vsbinary_pointer, filesize, nullptr, &g_pVertexShader);
 
 	if (FAILED(hr)) {
 		hal::dout << "Shader_Initialize() : failed to create the vertex shader" << std::endl;
-		delete[] vsbinary_pointer; // ���������[�N���Ȃ��悤�Ƀo�C�i���f�[�^�̃o�b�t�@����
+		delete[] vsbinary_pointer;
 		return false;
 	}
 
@@ -69,11 +64,11 @@ bool Shader_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 
 	};
 
-	UINT num_elements = ARRAYSIZE(layout); // �z��̗v�f����擾
+	UINT num_elements = ARRAYSIZE(layout);
 
 	hr = g_pDevice->CreateInputLayout(layout, num_elements, vsbinary_pointer, filesize, &g_pInputLayout);
 
-	delete[] vsbinary_pointer; // �o�C�i���f�[�^�̃o�b�t�@����
+	delete[] vsbinary_pointer;
 
 	if (FAILED(hr)) {
 		hal::dout << "Shader_Initialize() : failed to create the input layout" << std::endl;
@@ -81,10 +76,9 @@ bool Shader_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 	}
 
 
-	// ���_�V�F�[�_�[�p�萔�o�b�t�@�̍쐬
 	D3D11_BUFFER_DESC buffer_desc{};
-	buffer_desc.ByteWidth = sizeof(XMFLOAT4X4); // �o�b�t�@�̃T�C�Y
-	buffer_desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER; // �o�C���h�t���O
+	buffer_desc.ByteWidth = sizeof(XMFLOAT4X4);
+	buffer_desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 
 	g_pDevice->CreateBuffer(&buffer_desc, nullptr, &g_pVSConstantBuffer0);
 	g_pDevice->CreateBuffer(&buffer_desc, nullptr, &g_pVSConstantBuffer1);

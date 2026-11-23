@@ -6,15 +6,14 @@
 
 
 
-// �Z�[�t�����[�X�}�N��
 #define SAFE_RELEASE(o) if (o) { (o)->Release(); o = NULL; }
 
 
-bool Direct3D_Initialize(HWND hWnd); // Direct3D�̏�����
-void Direct3D_Finalize(); // Direct3D�̏I������
+bool Direct3D_Initialize(HWND hWnd);
+void Direct3D_Finalize();
 
-void Direct3D_Clear(); // �o�b�N�o�b�t�@�̃N���A
-void Direct3D_Present(); // �o�b�N�o�b�t�@�̕\��
+void Direct3D_Clear();
+void Direct3D_Present();
 
 unsigned int Direct3D_GetBackBufferWidth();
 unsigned int Direct3D_GetBackBufferHeight();

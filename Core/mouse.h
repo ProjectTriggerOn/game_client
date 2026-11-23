@@ -1,11 +1,11 @@
 //--------------------------------------------------------------------------------------
 // File: mouse.h
 //
-// �֗��ȃ}�E�X���W���[��
+// Mouse module
 //
 //--------------------------------------------------------------------------------------
 // 2020/02/11
-//     DirectXTK���A�Ȃ񂿂����C����p�ɃV�F�C�v�A�b�v����
+//    Adapted from DirectXTK and reshaped into a C-style API
 //
 // Licensed under the MIT License.
 //
@@ -21,15 +21,13 @@
 #include <memory>
 
 
-// �}�E�X���[�h
 typedef enum Mouse_PositionMode_tag
 {
-    MOUSE_POSITION_MODE_ABSOLUTE, // ��΍��W���[�h
-    MOUSE_POSITION_MODE_RELATIVE, // ���΍��W���[�h
+    MOUSE_POSITION_MODE_ABSOLUTE,
+    MOUSE_POSITION_MODE_RELATIVE, // x/y are deltas
 } Mouse_PositionMode;
 
 
-// �}�E�X��ԍ\����
 typedef struct MouseState_tag
 {
     bool leftButton;
@@ -44,46 +42,38 @@ typedef struct MouseState_tag
 } Mouse_State;
 
 
-// �}�E�X���W���[���̏�����
 void Mouse_Initialize(HWND window);
 
-// �}�E�X���W���[���̏I������
 void Mouse_Finalize(void);
 
-// �}�E�X�̏�Ԃ�擾����
 void Mouse_GetState(Mouse_State* pState);
 
-// �ݐς����}�E�X�X�N���[���z�C�[���l����Z�b�g����
 void Mouse_ResetScrollWheelValue(void);
 
-// �}�E�X�̃|�W�V�������[�h��ݒ肷��i�f�t�H���g�͐�΍��W���[�h�j
+// Absolute by default. The switch happens on the next mouse message.
 void Mouse_SetMode(Mouse_PositionMode mode);
 
 Mouse_PositionMode Mouse_GetMode(void);
 
-// �}�E�X�̐ڑ�����o����
 bool Mouse_IsConnected(void);
 
-// �}�E�X�J�[�\�����\������Ă��邩�m�F����
 bool Mouse_IsVisible(void);
 
-// �}�E�X�J�[�\���\����ݒ肷��
 void Mouse_SetVisible(bool visible);
 
-// �}�E�X����̂��߂̃E�B���h�E���b�Z�[�W�v���V�[�W���t�b�N�֐�
 void Mouse_ProcessMessage(UINT message, WPARAM wParam, LPARAM lParam);
 
 // Re-clips the cursor to the client area. Only acts in relative mode with focus.
 void Mouse_RefreshClipRect(void);
 
 
-// �������@
+// Usage
 //
-// �Ώۂ̃E�B���h�E���������ꂽ�炻�̃E�B���h�E�n���h��������ɏ������֐���Ă�
+// Once the target window exists, call the initialize function with its handle
 //
 // Mouse_Initialize(hwnd);
 //
-// �E�B���h�E���b�Z�[�W�v���V�[�W������}�E�X����p�t�b�N�֐���Ăяo��
+// Call the mouse hook from the window procedure
 //
 // LResult CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 // {
