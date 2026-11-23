@@ -186,11 +186,9 @@ void PlayerFps::ConsumeRound()
 		Audio_PlayOneShot(SoundId::WeaponReloadEmpty);
 	}
 
-	// ---- Recoil prediction ------------------------------------
-	// Same pure table as the server: fireCounter was just incremented, so
-	// (fireCounter-1) is this shot's pattern index. dt=0 — the per-frame
-	// decay in Update owns recovery. The push makes this shot's kick visible
-	// in the same frame (Update's own push already ran earlier in the frame).
+	// Recoil prediction from the server's table. fireCounter was just incremented,
+	// so (fireCounter-1) is this shot's pattern index. dt=0: Update's per-frame
+	// decay owns recovery. The push makes this shot's kick visible this frame.
 	{
 		const bool ads = IsADS();
 		RecoilMath::RecoilAdvance(m_Recoil, m_TeamId,
@@ -200,12 +198,9 @@ void PlayerFps::ConsumeRound()
 	}
 }
 
-//-----------------------------------------------------------------------------
-// PushRecoilToCamera — hand the camera the pool's absolute view offset.
-// The single point where the rendered view is derived from the recoil pool,
-// so the rendered angles and the server's ray direction cannot diverge
-// (WYSIWYG; both use RecoilTotalOffsets on the same state).
-//-----------------------------------------------------------------------------
+// The only place the rendered view is derived from the recoil pool, so the
+// rendered angles and the server's ray (both RecoilTotalOffsets of the same
+// state) cannot diverge.
 void PlayerFps::PushRecoilToCamera()
 {
 	float dp = 0.0f, dy = 0.0f;
@@ -229,16 +224,10 @@ void PlayerFps::Update(double elapsed_time)
 	// decay and fire sites below so a shot stamped this frame uses this frame's time.
 	m_NowSec += elapsed_time;
 
-	// Recoil pool decay at frame rate — SAME exponential formula the server
-	// ticks with (one truth source). The exp(-decayHz*dt)
-	// recovery is applied ONLY when nowSec is at least FIRE_SUSPEND_DECAY_S past
-	// the last shot (see RecoilAdvance) — punch/bloom accumulate for a whole
-	// burst, then return to zero once the trigger is released.
-	//
-	// The pool is the ONLY integrator: the camera stores whatever we push at
-	// the end of this step. It must not run a decay of its own — the pool
-	// deliberately never decays shotKick, so a camera that decayed its own
-	// total sank below the server's aim line (see player_cam_fps.h).
+	// Recoil decay at frame rate, same formula as the server. Recovery only starts
+	// FIRE_SUSPEND_DECAY_S after the last shot, so punch and bloom build over a
+	// burst. The pool is the only integrator: the camera must not decay on its own,
+	// because the pool never decays shotKick (see player_cam_fps.h).
 	RecoilMath::RecoilAdvance(m_Recoil, m_TeamId,
 	                          static_cast<uint16_t>(m_FireCounter & 0xFFFFu),
 	                          /*ads=*/false, /*newlyFired=*/false,
@@ -625,11 +614,9 @@ void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 	if (serverState.tickId <= m_LastServerTick && m_LastServerTick != 0)
 		return;
 
-	// ---- Recoil reconciliation -------------------------------
-	// Soft-correct small punch drift toward the server's integrated value;
-	// hard-snap on gross divergence (packet loss / prediction blowup).
-	// fireCounter regression (server behind us) resets the pool — those
-	// shots never happened server-side.
+	// Recoil: soft-correct small punch drift, hard-snap on gross divergence. If the
+	// server's fireCounter is behind ours, those shots never happened server-side,
+	// so the pool resets.
 	{
 		const uint16_t serverFire = serverState.fireCounter;
 		const uint16_t myFire = static_cast<uint16_t>(m_FireCounter & 0xFFFFu);
@@ -711,12 +698,11 @@ void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 
 	m_LastServerTick = serverState.tickId;
 
-	// Correction thresholds with hysteresis to prevent rapid switching
-	// RESIM: Re-simulate when error exceeds threshold
-	// HARD: Teleport for true divergence (collision bug, respawn, teleport)
-	// Use lower threshold if already correcting to avoid flickering between OK/RESIM
-	const bool wasCorrect = (m_CorrectionMode == nullptr || strcmp(m_CorrectionMode, "OK") == 0);
-	const float RESIM_THRESHOLD = wasCorrect ? 0.25f : 0.1f;  // Higher to enter, lower to stay
+	// Hysteresis: entering a correction takes 0.25 m of error, staying in one only
+	// 0.10 m, so an error near one threshold can't flip modes every snapshot. HARD
+	// is for true divergence (respawn, teleport, collision bugs).
+	const bool wasSettled = (m_CorrectionMode == nullptr || strcmp(m_CorrectionMode, "OK") == 0);
+	const float RESIM_THRESHOLD = wasSettled ? 0.25f : 0.1f;  // Higher to enter, lower to stay
 	constexpr float HARD_SNAP_THRESHOLD = 4.0f;                // Full teleport
 
 	float dx = m_Position.x - serverState.position.x;
@@ -819,8 +805,6 @@ void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 	}
 	else
 	{
-		// ===== NO CORRECTION =====
-		// Prediction is accurate (<0.1m error)
 		m_CorrectionMode = "OK";
 	}
 
@@ -923,10 +907,8 @@ void PlayerFps::ApplyServerCorrection(const NetPlayerState& serverState)
 		m_AmmoReserve = serverState.ammoReserve;
 	}
 
-	// ---- Damage vignette pulse --------------------------------
-	// hitByPlayerId rising edge (0xFF -> attacker id) fires the HUD flash.
-	// Push is fire-and-forget; the DOM owns the decay. Falling edge just
-	// clears the latch — no animation.
+	// Damage vignette: the rising edge of hitByPlayerId (0xFF -> attacker id)
+	// fires the HUD flash; the DOM owns the decay.
 	{
 		const bool hit = (serverState.hitByPlayerId != 0xFF);
 		if (hit && !m_WasHit)

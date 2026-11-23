@@ -607,12 +607,10 @@ void Game_Draw()
 		constexpr float TH = 2.0f;                  // line thickness (px)
 		const bool  ads = g_PlayerFps->IsADS();
 
-		// ADS blend (no arm-length pop on the ADS transition).
-		// Game_Draw has no frame dt (its signature takes no time), so the
-		// blend converges with a fixed exponential factor — ~90% in 10 frames
-		// (≈80ms at 75Hz), frame-rate dependent but imperceptibly so. IsADS()
-		// already covers ADS_IN/ADS_OUT, so this eases across the whole
-		// weapon-state-machine transition, matching the arm-length intent.
+		// ADS blend, so arm length does not pop. Game_Draw has no frame dt, so this
+		// uses a fixed factor (~90% in 10 frames); the frame-rate dependence is not
+		// noticeable. IsADS() covers ADS_IN/ADS_OUT, so it eases across the whole
+		// transition.
 		static float s_adsBlend = 0.0f;
 		const float adsTarget = ads ? 1.0f : 0.0f;
 		s_adsBlend += (adsTarget - s_adsBlend) * 0.2f;

@@ -3,11 +3,10 @@
 // the client's per-frame protocol and checks the contract on it.
 // Build: cl /std:c++17 /EHsc /I . Game\tests\test_recoil_view_sync.cpp
 //
-// THE CONTRACT (player_cam_fps.h:32-42, WYSIWYG):
-//   The rendered camera offset MUST equal RecoilTotalOffsets(pool) at every
-//   frame, because the server ray-casts through exactly those offsets
-//   (game_server.cpp:754, mock_server.cpp:767). Any divergence means bullets
-//   leave the muzzle somewhere other than where the player is looking.
+// The contract (see player_cam_fps.h): the rendered camera offset must equal
+// RecoilTotalOffsets(pool) every frame, because the server ray-casts through
+// exactly those offsets. Any divergence means bullets leave the muzzle
+// somewhere other than where the player is looking.
 //
 // ClientSim mirrors PlayerFps::ConsumeRound, the pool decay in
 // PlayerFps::Update, and PlayerFps::PushRecoilToCamera -> PlayerCamFps_SetPunch.

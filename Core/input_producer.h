@@ -25,12 +25,6 @@ public:
     // The sticky jump clears once the server state shows the player airborne.
     void SetLastServerState(const NetPlayerState& state) { m_LastServerState = state; m_HasServerState = true; }
 
-    //-------------------------------------------------------------------------
-    // Target tick for synchronization
-    //-------------------------------------------------------------------------
-    void SetTargetTick(uint32_t tick) { m_TargetTick = tick; }
-    uint32_t GetTargetTick() const { return m_TargetTick; }
-
 private:
     void SampleInput();
 
@@ -39,7 +33,7 @@ private:
 private:
     INetwork* m_pNetwork;
     
-    uint32_t m_TargetTick;      // Next server tick to target
+    uint32_t m_SentCount;       // debug log only
     
     float m_MoveAxisX;          // -1 to 1 (A/D)
     float m_MoveAxisY;          // -1 to 1 (S/W)

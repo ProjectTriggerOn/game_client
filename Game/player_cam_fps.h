@@ -29,16 +29,11 @@ bool PlayerCamFps_GetInvertY();
 void PlayerCamFps_SetSensitivity(float s);
 float PlayerCamFps_GetSensitivity();
 
-// Recoil punch. The camera does NOT integrate its own copy: it
-// stores the absolute offset it is handed, which PlayerFps pushes every frame
-// from RecoilTotalOffsets(pool) — the same value the server ray-casts through
-// (WYSIWYG). Pitch is positive up, radians.
-//
-// It used to accumulate per-shot deltas and run its own exp(-decayHz*dt)
-// recovery. That decayed the WHOLE accumulator while the pool decays only
-// `punch` and never `shotKick`, so the rendered view sank below the server's
-// aim line by shotKick — ~1.5° per magazine, growing all life (fixed 2026-09;
-// covered by Game/tests/test_recoil_view_sync.cpp).
+// Stores the absolute recoil offset PlayerFps pushes every frame from
+// RecoilTotalOffsets(pool), the value the server ray-casts through. The camera
+// must not integrate or decay a copy of its own: the pool never decays
+// shotKick, so a camera-side decay sinks the view below the server's aim line
+// (Game/tests/test_recoil_view_sync.cpp). Pitch positive up, radians.
 void PlayerCamFps_SetPunch(float punchPitch, float punchYaw);
 
 // Reads back the rendered punch (pitch positive up, rad); PlayerFps's debug

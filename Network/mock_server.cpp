@@ -765,11 +765,8 @@ void MockServer::ProcessFiring()
         DamageBot(hitBot, RED_DAMAGE, /*killerId=*/0);  // local player = id 0
     }
 
-    // Record the shot result for the local player's snapshot (hitmarker,
-    // client side) — mirrors GameServer::ProcessFiring's tail. HIT_PLAYER /
-    // HIT_KILL were already written in the hit branch above; here we only
-    // stamp MISS on a clean whiff, so the kill marker is never clobbered.
-    // seqMod dedups the cross-tick persistent result on the client.
+    // Only a miss is written here, so a hit/kill result above is never
+    // clobbered. seqMod lets the client dedup the persistent result.
     if (hitBot < 0)
         m_LastShotResult = LastShotResult::MISS;
     m_LastShotSeqMod = static_cast<uint8_t>(m_PlayerState.fireCounter & 0xFFu);
