@@ -471,13 +471,10 @@ void PlayerFps::ApplyLastShot(const Snapshot& snap)
 void PlayerFps::ApplyLifeEdges(const Snapshot& snap)
 {
 	const net::LifeEdge edge = m_LifeEdges.OnAccepted(snap);
-	// Join and respawn face the server's spawn yaw, which only the edge
-	// snapshot itself carries (later ones hold the yaw of commands sent while
-	// dead).
-	if (edge == net::LifeEdge::JOINED || edge == net::LifeEdge::RESPAWNED)
+	if (edge == net::LifeEdge::JOINED || edge == net::LifeEdge::RESPAWNED ||
+		edge == net::LifeEdge::MATCH_RESET)
 	{
-		PlayerCamFps_SetYaw(snap.local.yaw);
-		PlayerCamFps_SetPitch(0.0f);
+		PlayerCamFps_SetYaw(net::SpawnFacingYaw(snap));
 		m_StateMachine->SetWeaponState(WeaponState::TAKING_OUT);
 		m_RenderOffset = { 0.0f, 0.0f, 0.0f };
 	}

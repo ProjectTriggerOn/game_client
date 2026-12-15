@@ -1,14 +1,19 @@
 #pragma once
-// Join / death / respawn edges of the local player, fed every accepted snapshot
-// in tick order. Only the respawn tick's snapshot carries the spawn yaw (from
-// the next tick on, the server applies commands sent while dead), so the edge
-// must be taken per snapshot, never from the newest of a frame.
+// Consume every accepted snapshot so a death and respawn in the same frame
+// still produce both edges.
 
+#include "command_builder.h"
 #include "protocol.h"
 
 namespace net {
 
-enum class LifeEdge { NONE, JOINED, DIED, RESPAWNED };
+enum class LifeEdge { NONE, JOINED, DIED, RESPAWNED, MATCH_RESET };
+
+// In-flight commands can overwrite local.yaw before the first live snapshot arrives.
+inline float SpawnFacingYaw(const Snapshot& s)
+{
+    return WrapYaw(DequantizeYaw16(s.localSpawnYawQ));
+}
 
 class LifeEdges {
 public:
@@ -20,6 +25,8 @@ public:
         LifeEdge edge = LifeEdge::NONE;
         if (!joined_) {
             edge = LifeEdge::JOINED;
+        } else if (wasEnded_ && s.matchState != MatchState::ENDED) {
+            edge = LifeEdge::MATCH_RESET;
         } else if (wasDead_ && !dead) {
             edge = LifeEdge::RESPAWNED;
         } else if (!wasDead_ && dead) {
@@ -27,6 +34,7 @@ public:
         }
         joined_ = true;
         wasDead_ = dead;
+        wasEnded_ = s.matchState == MatchState::ENDED;
         return edge;
     }
 
@@ -37,6 +45,7 @@ public:
 private:
     bool joined_ = false;
     bool wasDead_ = false;
+    bool wasEnded_ = false;
 };
 
 } // namespace net
