@@ -173,9 +173,9 @@ void startup_seeds_and_fills_neutral()
     CHECK(rig.prediction.Started());
     CHECK(out.resynced);
     const uint32_t seed = sim::InputClock::SeedTick(100, 0.1, 1.5f);
-    CHECK(seed == 109);
+    CHECK(seed == 110);
     CHECK(rig.prediction.NewestTick() == seed - 1);
-    for (uint32_t t = 101; t <= 108; ++t) {
+    for (uint32_t t = 101; t <= 109; ++t) {
         const InputCmd* cmd = rig.prediction.RecordedCommand(t);
         CHECK(cmd != nullptr);
         if (cmd != nullptr) {
@@ -184,13 +184,14 @@ void startup_seeds_and_fills_neutral()
             CHECK(cmd->yaw == FACING_YAW && cmd->pitch == FACING_PITCH);
         }
     }
-    // The filled ticks were stepped: the current state is the state after 108.
+    // The filled ticks were stepped: the current state is the state after 109.
     sim::PlayerSimState expect = rig.spawn;
-    for (uint32_t t = 101; t <= 108; ++t) {
+    for (uint32_t t = 101; t <= 109; ++t) {
         sim::StepPlayer(expect, *rig.prediction.RecordedCommand(t), TEAM, g_world);
     }
     CHECK(SameBits(rig.prediction.Current(), expect));
     CHECK(rig.prediction.ResyncCount() == 1);
+    CHECK(rig.prediction.JumpCount() == 1);
 }
 
 void one_packet_per_tick_last_four()
@@ -314,14 +315,16 @@ void forward_resync_fills_with_underrun_rule()
     const InputCmd lastReal = *rig.prediction.RecordedCommand(newest);
     const uint32_t serverTick = newest - 3;
     rig.twin.AdvanceTo(serverTick);
+    const uint32_t jumps = rig.prediction.JumpCount();
 
     net::PredictionOutput out;
     rig.prediction.OnSnapshot(rig.twin.SnapshotAt(serverTick, -5.0f), 0.1, FACING_YAW,
                               FACING_PITCH, g_world, out);
     CHECK(out.resynced);
-    // lead -5 against target 1.5: ResyncTick = newest + round(6.5) = newest + 7,
-    // and that is the next tick to predict.
-    const uint32_t nextTick = newest + 7;
+    CHECK(rig.prediction.JumpCount() == jumps + 1);
+    // lead -5 against target 1.5: ResyncTick = newest + 1 + round(6.5) =
+    // newest + 8, the next tick to predict.
+    const uint32_t nextTick = newest + 8;
     CHECK(rig.prediction.NewestTick() == nextTick - 1);
     for (uint32_t t = newest + 1; t < nextTick; ++t) {
         const InputCmd* cmd = rig.prediction.RecordedCommand(t);
@@ -384,14 +387,58 @@ void backward_resync_holds_clock()
     rig.prediction.OnSnapshot(rig.twin.SnapshotAt(serverTick + 1, 12.0f), 0.1, FACING_YAW,
                               FACING_PITCH, g_world, stale);
     CHECK(!stale.resynced);
-    // lead 12 against target 1.5: ResyncTick = newest - 11 (round half away
-    // from zero). Not rewinding means holding newest + 1 - (newest - 11) = 12
-    // frames, then newest + 1.
-    for (int i = 0; i < 12; ++i) {
+    CHECK(rig.prediction.PauseCount() == 1);
+    CHECK(rig.prediction.RenumberCount() == 0);
+    // lead 12 against target 1.5: ResyncTick = newest + 1 + round(-10.5) =
+    // newest - 10 (half away from zero). PAUSE holds newest + 1 - (newest - 10)
+    // = 11 ticks, then predicts newest + 1.
+    for (int i = 0; i < 11; ++i) {
         CHECK(rig.Frame(DT).steps.empty());
     }
     const net::PredictionOutput resumed = rig.Frame(DT);
     CHECK(resumed.steps.size() == 1 && resumed.steps[0].cmd.tick == newest + 1);
+}
+
+void hitch_renumbers()
+{
+    Rig rig;
+    rig.Start(100);
+    Settle(rig);
+    // The server hitches for a second: the client keeps predicting and sending
+    // while no snapshot arrives, then the server resumes one tick later with
+    // the backlog it could hold, reporting a lead of 58.
+    const uint32_t lastSnap = rig.prediction.NewestTick() - 4;
+    for (int i = 0; i < 64; ++i) {
+        rig.builder.Latch(Live(1.0f, 0, 0));
+        rig.Frame(DT);
+    }
+    const uint32_t newest = rig.prediction.NewestTick();
+    const uint32_t serverTick = lastSnap + 1;
+    rig.twin.AdvanceTo(serverTick);
+    const sim::PlayerSimState before = rig.prediction.Current();
+    net::PredictionOutput out;
+    rig.prediction.OnSnapshot(rig.twin.SnapshotAt(serverTick, 58.0f), 0.1, FACING_YAW,
+                              FACING_PITCH, g_world, out);
+    CHECK(out.resynced);
+    CHECK(rig.prediction.RenumberCount() == 1);
+    CHECK(rig.prediction.PauseCount() == 0);
+    // ResyncTick = newest + 1 + round(1.5 - 58) = newest - 56: 57 ticks back,
+    // beyond MAX_PAUSE_TICKS. No pause: the next frame predicts tick p0 from
+    // the current state, in a fresh run.
+    const uint32_t p0 = newest - 56;
+    CHECK(SameBits(rig.prediction.Current(), before));
+    rig.builder.Latch(Live(1.0f, 0, 0));
+    const net::PredictionOutput next = rig.Frame(DT);
+    CHECK(next.steps.size() == 1 && next.steps[0].cmd.tick == p0);
+    CHECK(next.packets.size() == 1 && next.packets[0].count == 1);
+    CHECK(rig.prediction.NewestTick() == p0);
+    // A snapshot already in flight with the hitch lead must not renumber again.
+    rig.twin.AdvanceTo(serverTick + 1);
+    net::PredictionOutput stale;
+    rig.prediction.OnSnapshot(rig.twin.SnapshotAt(serverTick + 1, 58.0f), 0.1, FACING_YAW,
+                              FACING_PITCH, g_world, stale);
+    CHECK(!stale.resynced);
+    CHECK(rig.prediction.ResyncCount() == 2);
 }
 
 void behind_server_reseeds()
@@ -515,6 +562,7 @@ void RunAll()
     forward_resync_fills_with_underrun_rule();
     resync_suppressed_until_new_tick_plus_8();
     backward_resync_holds_clock();
+    hitch_renumbers();
     behind_server_reseeds();
     stall_then_backlog_resyncs_once();
     reset_accepts_lower_server_tick();

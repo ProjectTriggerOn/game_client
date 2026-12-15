@@ -56,11 +56,15 @@ public:
     uint32_t NewestTick() const { return buffer_.NewestTick(); }
     const InputCmd* RecordedCommand(uint32_t tick) const;
     const sim::InputClock& Clock() const { return clock_; }
-    uint32_t ResyncCount() const { return resyncs_; }
+    // Resyncs by InputClock::ActionFor path; ResyncCount is their sum.
+    uint32_t ResyncCount() const { return jumps_ + pauses_ + renumbers_; }
+    uint32_t JumpCount() const { return jumps_; }
+    uint32_t PauseCount() const { return pauses_; }
+    uint32_t RenumberCount() const { return renumbers_; }
 
 private:
-    void Jump(uint32_t serverTick, bool adopted, double rttSeconds, float facingYaw,
-              float facingPitch, const std::vector<sim::Collider>& world);
+    void Resync(uint32_t serverTick, bool adopted, double rttSeconds, float facingYaw,
+                float facingPitch, const std::vector<sim::Collider>& world);
     void StepAndRecord(const InputCmd& cmd, const std::vector<sim::Collider>& world,
                        sim::StepEvents* events);
     InputPacket PacketEndingAt(uint32_t tick) const;
@@ -74,7 +78,12 @@ private:
     bool started_ = false;
     bool hasReal_ = false;
     InputCmd lastReal_{};
-    uint32_t resyncs_ = 0;
+    // The tick the next Advance step predicts. Normally NewestTick() + 1; a
+    // RENUMBER moves it back, and the buffer restarts when it is recorded.
+    uint32_t nextTick_ = 0;
+    uint32_t jumps_ = 0;
+    uint32_t pauses_ = 0;
+    uint32_t renumbers_ = 0;
 };
 
 } // namespace net

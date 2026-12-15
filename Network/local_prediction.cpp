@@ -36,6 +36,7 @@ void LocalPrediction::StepAndRecord(const InputCmd& cmd, const std::vector<sim::
     previous_ = current_;
     const sim::StepEvents ev = sim::StepPlayer(current_, cmd, team_, world);
     buffer_.Record(cmd, current_);
+    nextTick_ = cmd.tick + 1;
     if (events != nullptr) {
         *events = ev;
     }
@@ -72,7 +73,7 @@ void LocalPrediction::Advance(double dt, CommandBuilder& builder, uint32_t viewT
 
     while (accumulator_ >= tickDt) {
         accumulator_ -= tickDt;
-        const InputCmd cmd = builder.Build(buffer_.NewestTick() + 1, viewTick, viewFrac);
+        const InputCmd cmd = builder.Build(nextTick_, viewTick, viewFrac);
 
         PredictedStep step;
         step.cmd = cmd;
@@ -96,44 +97,59 @@ void LocalPrediction::OnSnapshot(const Snapshot& snap, double rttSeconds, float 
     clock_.OnSnapshot(snap.serverTick, snap.inputLead, snap.underruns, buffer_.NewestTick());
 
     if (out.reconcile.needsResync || clock_.NeedsResync()) {
-        Jump(snap.serverTick, out.reconcile.needsResync, rttSeconds, facingYaw, facingPitch,
-             world);
+        Resync(snap.serverTick, out.reconcile.needsResync, rttSeconds, facingYaw, facingPitch,
+               world);
         out.resynced = true;
     }
 }
 
-void LocalPrediction::Jump(uint32_t serverTick, bool adopted, double rttSeconds,
-                           float facingYaw, float facingPitch,
-                           const std::vector<sim::Collider>& world)
+void LocalPrediction::Resync(uint32_t serverTick, bool adopted, double rttSeconds,
+                             float facingYaw, float facingPitch,
+                             const std::vector<sim::Collider>& world)
 {
-    const uint32_t newest = buffer_.NewestTick();
-    const uint32_t nextTick = clock_.ResyncTick(newest, serverTick, rttSeconds);
     // After an adopt the buffer is empty and current_ is the state at serverTick.
+    const uint32_t newest = buffer_.NewestTick();
     const uint32_t base = (adopted || newest == 0) ? serverTick : newest;
+    const uint32_t p0 = clock_.ResyncTick(base, serverTick, rttSeconds);
 
-    if (TickNewer(nextTick, base)) {
+    switch (sim::InputClock::ActionFor(p0, base)) {
+    case sim::InputClock::ResyncAction::JUMP:
         // Fill the skipped ticks the way the server's buffer will have run them.
-        for (uint32_t t = base + 1; t != nextTick; ++t) {
+        for (uint32_t t = base + 1; t != p0; ++t) {
             const InputCmd fill =
                 hasReal_ ? sim::UnderrunCommand(&lastReal_, t, t - lastReal_.tick, facingYaw,
                                                 facingPitch)
                          : sim::UnderrunCommand(nullptr, t, 0, facingYaw, facingPitch);
             StepAndRecord(fill, world, nullptr);
         }
+        nextTick_ = p0;
         previous_ = current_;
         accumulator_ = 0.0;
-        clock_.OnResync(nextTick);
-    } else {
-        // Moving back would re-number ticks the server already stores (it keeps
-        // the first copy), so hold the clock until nextTick's time instead.
-        accumulator_ -= static_cast<double>(base + 1 - nextTick) *
-                        static_cast<double>(sim::TICK_DT);
-        // Suppress from the first tick actually sent after the hold: snapshots
-        // until then still carry the stale lead and would stack another hold.
+        clock_.OnResync(p0);
+        ++jumps_;
+        break;
+    case sim::InputClock::ResyncAction::PAUSE:
+        // The server still holds every command up to base, so wait instead of
+        // re-sending those ticks: hold the clock base + 1 - p0 ticks.
+        nextTick_ = base + 1;
+        accumulator_ -= static_cast<double>(base + 1 - p0) * static_cast<double>(sim::TICK_DT);
+        // Suppress from the first tick actually sent after the pause:
+        // snapshots until then still carry the stale lead.
         clock_.OnResync(base + 1);
+        ++pauses_;
+        break;
+    case sim::InputClock::ResyncAction::RENUMBER:
+        // Too far ahead to wait (the server already dropped the commands
+        // beyond its buffer): predict on from the current state, numbered p0.
+        // Recording p0 restarts the buffer; lastAccepted is kept.
+        nextTick_ = p0;
+        previous_ = current_;
+        accumulator_ = 0.0;
+        clock_.OnResync(p0);
+        ++renumbers_;
+        break;
     }
     started_ = true;
-    ++resyncs_;
 }
 
 } // namespace net
