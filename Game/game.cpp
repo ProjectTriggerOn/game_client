@@ -61,19 +61,14 @@ namespace{
 	PlayerFps* g_PlayerFps;
 	GameState g_GameState;
 	
-	// Remote-player render clock (C8): one render tick per frame, shared by
-	// every RemotePlayer and reported to the server as the view tick.
+	// Remote-player render clock: one render tick per frame, shared by every
+	// RemotePlayer and reported to the server as the view tick.
 	sim::InterpClock g_InterpClock;
 	bool   g_HasRenderTick = false;
 	double g_RenderTick = 0.0;
 
-	// ========================================================================
-	// Snapshot gate + scoring
-	//
-	// g_LastSnapshot is the newest ACCEPTED snapshot (the gate: a snapshot is
-	// accepted only if its serverTick is newer). Older ones arrive reordered
-	// and only fill gaps in the remote timelines.
-	// ========================================================================
+	// Newest ACCEPTED snapshot (accepted only if its serverTick is newer);
+	// reordered older ones only fill gaps in the remote timelines.
 	Snapshot g_LastSnapshot{};
 	bool     g_HasSnapshot = false;
 	uint32_t g_LastShownKillSeq = 0;   // highest kill seq already pushed to the feed
@@ -88,13 +83,10 @@ namespace{
 	// Last DisconnectReason shown on the HUD banner (NONE = hidden).
 	uint32_t g_ShownDisconnectReason = DisconnectReason::NONE;
 
-	// Ambient bed loop handle. Started in Game_Initialize, stopped in
-	// Game_Finalize, so a scene exit never leaves it playing.
 	AudioHandle g_AmbientLoop{};
 
 	// Append {"id":I,"k":K,"d":D,"me":bool} rows for one team into a bounded
-	// buffer; returns chars written. Iterates the local player (under localTeam)
-	// then the clamped remotes[], splitting by team.
+	// buffer; returns chars written.
 	int AppendRosterTeam(const Snapshot& s, uint8_t team, char* out, int cap)
 	{
 		int n = 0;
@@ -208,12 +200,8 @@ void Game_Initialize()
 	// Mouse mode is owned by MousePolicy_Apply - no direct calls here
 	Fade_Initialize();
 
-	// Every game-scene entry is a new session: PLAY and NEXT MATCH call
-	// BeginJoinSession and then (re)load this scene behind the curtain. The
-	// server may restart its tick numbering, so every tick-keyed tracker starts
-	// over: the snapshot gate, the interp clock, every remote timeline, the
-	// kill-feed seq and the audio derivation. PlayerFps was just new'd, so its
-	// prediction is fresh too. Hidden scoreboard, zeroed debug readout.
+	// Every game-scene entry is a new session and the server may restart its
+	// tick numbering, so every tick-keyed tracker starts over.
 	g_HasSnapshot = false;
 	g_LastSnapshot = Snapshot{};
 	g_InterpClock.Reset();
@@ -251,10 +239,10 @@ bool Game_IsGameplayActive()
 
 void Game_Update(double elapsed_time)
 {
-	// ESC is handled only here (the UI menus never bind it). State flips only;
-	// cursor mode, UI input level and the active page all derive from GameState.
-	// Ignored during a masked scene transition: a PAUSE<->PLAY flip there would
-	// re-enable local prediction behind the loading curtain.
+	// ESC: the single owner of the pause/settings toggle (UI menus never bind
+	// it). State flips only; cursor, UI input level and page derive from GameState.
+	// Ignored during a scene transition, where a flip would re-enable local
+	// prediction behind the loading curtain.
 	if (!SceneTransition_IsActive() && KeyLogger_IsTrigger(KK_ESCAPE))
 	{
 		switch (g_GameState)
@@ -266,13 +254,9 @@ void Game_Update(double elapsed_time)
 		}
 	}
 
-	// Pause / settings is a menu overlay, not a world freeze. Nothing here
-	// early-returns: the network is drained every frame (or the snapshot stream
-	// backs up), remote players keep interpolating, and the local prediction
-	// keeps stepping and sending one command per tick - the sampler gives
-	// neutral input while gameplay is inactive, so the server keeps the player
-	// still instead of underrunning. Only the camera and the debug toggles
-	// need gameplay to be active.
+	// Pause is a menu overlay, not a world freeze: nothing early-returns, so the
+	// network drains and prediction keeps sending one (neutral) command per tick
+	// and the server does not underrun.
 	const bool gameplayActive = (g_GameState == PLAY) && !SceneTransition_IsActive();
 
 	if (gameplayActive)
@@ -283,22 +267,20 @@ void Game_Update(double elapsed_time)
 #endif
 	}
 
-	// ========================================================================
-	// Snapshot pipeline (C4): drain everything that arrived this frame.
-	//
-	// Older than the last accepted: fill remote timeline gaps, nothing else.
-	// Newer: accept it - remotes and the active set, per-tick effects (the
-	// hitmarker latch, the damage flash, the kill feed), HUD, match end,
-	// metrics. Local prediction and the interp clock then run ONCE with the
-	// newest accepted snapshot.
-	// ========================================================================
+	// Drain every snapshot that arrived this frame. Local prediction and the
+	// interp clock then run ONCE with the newest accepted one.
 	extern INetwork* g_pNetwork;
 
 	Snapshot snap;
 	double   recvTime = 0.0;
 	bool     acceptedAny = false;
 	double   newestRecvTime = 0.0;
-	while (g_pNetwork && g_pNetwork->ReceiveSnapshot(snap, recvTime))
+	// The match is over and the room was left on entering RESULT. NEXT MATCH
+	// joins the next session BEFORE this scene is torn down, so its snapshots
+	// must wait in the queue for the new scene: consumed here, they would seed
+	// this prediction and our stale-aim commands would reach the new session.
+	const bool sessionLive = (g_GameState != RESULT);
+	while (sessionLive && g_pNetwork && g_pNetwork->ReceiveSnapshot(snap, recvTime))
 	{
 		if (g_HasSnapshot && !TickNewer(snap.serverTick, g_LastSnapshot.serverTick))
 		{
@@ -319,13 +301,11 @@ void Game_Update(double elapsed_time)
 		PushRemotesAndActiveSet(snap);
 		g_PlayerFps->ApplyLastShot(snap);
 		g_PlayerFps->ApplyHitBy(snap);
+		g_PlayerFps->ApplyLifeEdges(snap);
 
-		// Live HUD: team scores + match timer (dirty-flag dedups to 1 call/frame)
 		UI::PushScores(snap.redScore, snap.blueScore);
 		UI::PushMatchTimer(snap.matchTimeRemaining);
-		// Pre-match phase banner. matchTimeRemaining doubles as the COUNTDOWN
-		// clock (see MatchState in protocol.h), so the same value drives both
-		// the timer and the 3-2-1 - the phase is what tells them apart.
+		// matchTimeRemaining doubles as the COUNTDOWN clock; the phase tells them apart.
 		UI::PushMatchPhase(snap.matchState, snap.matchTimeRemaining);
 
 		// Kill feed: replay new ring entries in (lastShown, latest], clamped to
@@ -351,22 +331,15 @@ void Game_Update(double elapsed_time)
 			UI::PushMatchResult(rjson);
 			g_GameState = RESULT;
 
-			// Leave the server's match room now that the round is over. Sitting
-			// on the result screen must NOT count as occupying a slot: if it
-			// did, one player pressing NEXT MATCH would reach MIN_PLAYERS on
-			// their own and yank everyone still reading the scoreboard into the
-			// next round. NEXT MATCH is what rejoins.
-			//
-			// Safe to do mid-loop: the result payload is already built from this
-			// snapshot, and dropping the queue just ends the drain early.
+			// The result screen must NOT hold a slot, or one player pressing
+			// NEXT MATCH would yank everyone into the next round; NEXT MATCH
+			// rejoins. Safe mid-loop: dropping the queue just ends the drain.
 			g_pNetwork->LeaveSession();
 		}
 	}
 
-	// Refused or dropped (version mismatch, server full, shutdown): say why on
-	// the HUD. Re-pushed every frame while set, like the phase banner, so it
-	// survives the HUD page being injected after the refusal arrived;
-	// BeginJoinSession clears the reason, so a rejoin hides it.
+	// Disconnect banner: re-pushed every frame while set so it survives the HUD
+	// page loading after the refusal arrived; BeginJoinSession clears it.
 	{
 		const uint32_t reason = g_pNetwork ? g_pNetwork->LastDisconnectReason()
 		                                   : static_cast<uint32_t>(DisconnectReason::NONE);
@@ -387,8 +360,7 @@ void Game_Update(double elapsed_time)
 	}
 
 	// One render tick per frame for every remote player and for the view tick
-	// the local commands carry (Game_GetViewTick), so the server rewinds to
-	// exactly what was drawn.
+	// the commands carry, so the server rewinds to exactly what was drawn.
 	if (g_HasSnapshot)
 	{
 		g_HasRenderTick = g_InterpClock.Advance(SystemTimer_GetTime(),
@@ -396,18 +368,17 @@ void Game_Update(double elapsed_time)
 	}
 
 	// Local player: sample, latch, predict every due tick, send.
-	g_PlayerFps->Update(elapsed_time);
+	if (gameplayActive && !isDebugCam) PlayerCamFps_ApplyMouseLook();
+	if (sessionLive) g_PlayerFps->Update(elapsed_time);
 	ImpactFx_Update(elapsed_time);
 
 	if (gameplayActive)
 	{
-		// Push live HUD data to the UI (C++ -> JS).
 		UI::PushHealth(g_PlayerFps->GetHealth(), MatchConfig::MAX_HEALTH);
 		UI::PushAmmo(g_PlayerFps->GetAmmo(), g_PlayerFps->GetAmmoReserve());
 	}
 
-	// Tab scoreboard: an overlay WITHIN the hud page (Display level - no cursor
-	// unlock). Driven by held key state; refresh live K/D while held.
+	// Tab scoreboard is an overlay within the HUD page (no cursor unlock).
 	const bool wantScoreboard = gameplayActive && KeyLogger_IsPressed(KK_TAB);
 	if (wantScoreboard != g_ScoreboardShown)
 	{
@@ -421,7 +392,6 @@ void Game_Update(double elapsed_time)
 		UI::PushScoreboard(sjson);
 	}
 
-	// Debug readout
 	{
 		const net::LocalPrediction& pred = g_PlayerFps->Prediction();
 		g_NetDebugInfo.targetLead = pred.Clock().TargetLead();
@@ -444,8 +414,6 @@ void Game_Update(double elapsed_time)
 
 	SkyDome_SetPosition(g_PlayerFps->GetRenderPosition());
 
-	// Camera follows the local player - frozen while paused (modal mouse delta
-	// is zero anyway).
 	if (gameplayActive)
 	{
 		if (isDebugCam)
@@ -457,7 +425,6 @@ void Game_Update(double elapsed_time)
 		}
 	}
 
-	// Remote players render the shared render tick.
 	if (g_HasRenderTick)
 	{
 		for (int i = 0; i < MAX_PLAYERS; i++)
@@ -467,8 +434,8 @@ void Game_Update(double elapsed_time)
 		}
 	}
 
-	// Positions resolve to the remote player's render position so the sound lines
-	// up with the model the player can see, not the raw server state.
+	// Remote sounds play at the RENDER position so they line up with the visible
+	// model, not the raw server state.
 	if (g_HasSnapshot)
 	{
 		AudioEvent    events[32];
@@ -476,8 +443,7 @@ void Game_Update(double elapsed_time)
 		const uint8_t count = AudioEvents_Derive(g_AudioEventState, g_LastSnapshot,
 		                                         elapsed_time, events, 32, &dropped);
 		g_LastAudioEventCount = count;
-		// The buffer is sized for a bad frame, not an impossible one. Overflow is
-		// dropped; log it so a missing sound has a visible cause.
+		// Overflow is dropped by design; log it so a missing sound has a visible cause.
 		if (dropped) DebugLog_Printf("audio", "event buffer full - dropped %u events", (unsigned)dropped);
 		for (uint8_t i = 0; i < count; ++i)
 		{
@@ -501,7 +467,6 @@ void Game_Draw()
 {
 	Sampler_SetFilterAnisotropic();
 
-	// default.map authors an env block; 0.5 is the fallback for maps without one.
 	if (Map_HasEnvironment()) {
 		Light_SetAmbient(Map_GetAmbient());
 	} else {
@@ -516,8 +481,7 @@ void Game_Draw()
 
 	Camera_SetMatrixToShader(view, proj);
 
-	// The first LIGHT_DIRECTIONAL in the .map; falls back to a straight-down white
-	// sun when the map has none.
+	// Fallback sun: straight-down white when the map authors no directional light.
 	{
 		XMFLOAT3 sunDir  = { 0.0f, -1.0f, 0.0f };
 		XMFLOAT3 sunColor = { 1.0f, 1.0f, 1.0f };
@@ -534,15 +498,13 @@ void Game_Draw()
 
 	Light_SetSpecularWorld(cam_pos, 4.0f, { 0.3f, 0.3f, 0.3f, 1.0f });
 
-	// The shader gate is (fogEnd > fogStart), so values pass through as-is.
+	// The shader's fog gate is (fogEnd > fogStart); values pass through as-is.
 	if (Map_HasEnvironment()) {
 		Light_SetFog(true, Map_GetFogColor(), Map_GetFogStart(), Map_GetFogEnd());
 	} else {
 		Light_SetFog(false, { 0.0f, 0.0f, 0.0f }, 0.0f, 0.0f);
 	}
 
-	// Keeps the point-light cbuffer filled with the lights closest to the camera;
-	// no GPU traffic while the active set is unchanged.
 	Map_UpdatePointLightsNearCamera(cam_pos);
 
 	// Single upload point for all lighting cbuffers (see light.cpp).
@@ -550,9 +512,9 @@ void Game_Draw()
 
 	SkyDome_Draw();
 
-	// Opaque world geometry goes down before the players: anything translucent in
-	// the player pass (the sight reticle) needs the map already in the depth and
-	// colour buffers, or the sky dome shows through it.
+	// The map must draw before the players: translucent fragments in the player
+	// pass (e.g. the sight reticle) write depth, so a map drawn after them fails
+	// the LESS test and the sky shows through.
 	Cube_SetUVMode(CUBE_UV_PER_FACE);
 	Map_Draw();
 
@@ -566,7 +528,7 @@ void Game_Draw()
 			g_RemotePlayers[i].Draw();
 	}
 
-	// Bullet holes + impact particles: occluded by the map, write no depth.
+	// Bullet holes + impact particles: after map and players, occluded, no depth write.
 	ImpactFx_SetCamera(mtxView);
 	ImpactFx_Draw();
 
@@ -634,9 +596,7 @@ void Game_Draw()
 
 	Direct3D_SetDepthEnable(false);
 
-	// Native four-arm dynamic crosshair (not Ultralight, so it is frame-locked
-	// and pixel-exact). The inner gap follows the predicted spread cone plus the
-	// recoil punch; arms shorten in ADS.
+	// Native (not Ultralight) dynamic crosshair: frame-locked and pixel-exact.
 	if (g_GameState == PLAY && g_PlayerFps)
 	{
 		const float cx = sw * 0.5f;
@@ -644,36 +604,28 @@ void Game_Draw()
 		constexpr float TH = 2.0f;                  // line thickness (px)
 		const bool  ads = g_PlayerFps->IsADS();
 
-		// ADS blend, so arm length does not pop. Game_Draw has no frame dt, so this
-		// uses a fixed factor (~90% in 10 frames); the frame-rate dependence is not
-		// noticeable. IsADS() covers ADS_IN/ADS_OUT, so it eases across the whole
-		// transition.
+		// Game_Draw has no frame dt, so the ADS blend uses a fixed per-frame
+		// factor (~90% in 10 frames); frame-rate dependent but imperceptibly so.
 		static float s_adsBlend = 0.0f;
 		const float adsTarget = ads ? 1.0f : 0.0f;
 		s_adsBlend += (adsTarget - s_adsBlend) * 0.2f;
 		const float arm = 10.0f + (6.0f - 10.0f) * s_adsBlend;   // 10 → 6 px
 
-		// The gap eases toward its target (see crosshair_gap.h). Spread switches hard
-		// between ADS and HIP (1.2° -> 0.2° base cone); smoothing absorbs that pop
-		// and damps frame-to-frame jitter.
+		// The gap is eased because RecoilSpreadRadians switches ADS/HIP spread
+		// HARD; smoothing absorbs that pop.
 		static float s_gap = Crosshair::GAP_BASE_PX;
-		// Movement term from the player's own velocity via the same helper the
-		// server uses, so the gap shows the cone the server will actually use.
 		const DirectX::XMFLOAT3& vel = g_PlayerFps->GetVelocity();
 		const float moveFactor = RecoilMath::MoveFactorFromVelocity(vel.x, vel.z);
 		const float gapTarget = Crosshair::GapTargetPixels(
 			g_PlayerFps->GetRecoilState(), g_PlayerFps->GetTeam(), ads, moveFactor);
 		s_gap += (gapTarget - s_gap) * 0.2f;
-		// Clamp the eased state itself so recovery eases down from the visible cap.
 		s_gap = Crosshair::ClampGap(s_gap);
 		const float gapClamped = s_gap;
 
 		const XMFLOAT4 BLACK = { 0.0f, 0.0f, 0.0f, 0.55f };
 		const XMFLOAT4 WHITE = { 1.0f, 1.0f, 1.0f, 0.9f };
-		// Four arms, each a 1px-larger black underlay then the white core, so it
-		// stays crisp on any background. The arms fade out as ADS completes (the
-		// player aims with the iron sight), riding the same blend as the arm shrink.
-		// The hitmarker below does not fade, so hit feedback stays visible sighted.
+		// Each arm: 1px-larger black underlay, then the white core. The arms fade
+		// out with the ADS blend (iron sights take over); the hitmarker does NOT.
 		const float adsFade = 1.0f - s_adsBlend;
 		if (adsFade <= 0.01f)
 		{
@@ -694,22 +646,16 @@ void Game_Draw()
 		}
 	}
 
-	// Hitmarker: four 45° rotated ticks in an X just outside the arm tips;
-	// white = hit, red = kill. PlayerFps owns the ~140ms fade.
+	// Hitmarker: four 45°-rotated ticks in an X outside the arm tips; white =
+	// hit, red = kill. PlayerFps owns the alpha fade.
 	if (g_GameState == PLAY && g_PlayerFps)
 	{
 		const float a = g_PlayerFps->GetHitmarkerAlpha();
 		if (a > 0.0f)
 		{
 			const float cx = sw * 0.5f, cy = sh * 0.5f;
-			// Each tick runs outward from radius O to O+L along a 45° diagonal, so its
-			// midpoint is at radius O+L/2:
-			//   mx,my = centre + (O+L/2)·(dx,dy)/√2
-			// Sprite_Draw positions a rect by its unrotated top-left:
-			//   sx = mx - sw/2,  sy = my - sh/2
-			// Screen y is down and positive RotationZ turns +x toward +y, so +45° leans
-			// "╲" (NW-SE) and -45° leans "╱" (NE-SW). NE & SW and NW & SE are collinear
-			// pairs, so the four bars read as one X.
+			// Sprite_Draw positions a rect by its UNROTATED top-left and rotates
+			// about its centre. Screen y is down, so +45° leans "╲" and -45° "╱".
 			constexpr float O = 14.0f;         // inner radius (tick inner end)
 			constexpr float L = 13.0f;         // tick length along the diagonal
 			constexpr float CORE_T = 2.0f;     // white/red core thickness, matches the crosshair arm TH
@@ -722,7 +668,7 @@ void Game_Draw()
 			const XMFLOAT4 RED   = { 1.0f, 0.25f, 0.25f, 1.0f * a };
 			const XMFLOAT4& col =
 				g_PlayerFps->GetHitmarkerKill() ? RED : WHITE;
-			// Corner directions: NE, NW, SE, SW (X shape).
+			// NE, NW, SE, SW
 			const float dx[4] = {  1.0f, -1.0f,  1.0f, -1.0f };
 			const float dy[4] = { -1.0f, -1.0f,  1.0f,  1.0f };
 			const int texW = (int)Texture_GetWidth(g_OverlayTexId);
@@ -733,8 +679,6 @@ void Game_Draw()
 			{
 				const float mx = cx + mid * invSqrt2 * dx[c];
 				const float my = cy + mid * invSqrt2 * dy[c];
-				// Black underlay first (1px thicker each long side), then the
-				// core; both length L, rotated about the same midpoint.
 				Sprite_Draw(g_OverlayTexId,
 					mx - L * 0.5f, my - OUTLINE_T * 0.5f,
 					L, OUTLINE_T, 0, 0, texW, texH, ang[c], BLACK);
@@ -759,8 +703,7 @@ void Game_Finalize()
 	Camera_Finalize();
 	PlayerCamTps_Finalize();
 	PlayerCamFps_Finalize();
-	// Game_Initialize news a PlayerFps on every game-scene entry, so free it here.
-	// Impact FX goes first: it shares the D3D device that is still alive here.
+	// Impact FX teardown first: it shares the D3D device that's still alive here.
 	ImpactFx_Finalize();
 	g_PlayerFps->Finalize();
 	delete g_PlayerFps;
@@ -769,8 +712,8 @@ void Game_Finalize()
 	Map_Finalize();
 	Font_Finalize();
 	Widget_Finalize();
-	// Clear any death/respawn fade so a full-screen tint can't persist onto the
-	// next scene (e.g. quitting to title while dead).
+	// Clear a death/respawn fade (possibly started after SceneTransition_To's
+	// reset) so the tint can't persist onto the next scene.
 	Fade_Reset();
 	Fade_Finalize();
 }
@@ -802,9 +745,7 @@ bool Game_IsPlayerInputLocked()
 
 void Game_GetViewTick(uint32_t& outTick, float& outFrac)
 {
-	// The frame's render tick (C8): what the player sees of remote players,
-	// so the server rewinds to exactly what was drawn. 0/0 = no data yet, the
-	// server must not rewind.
+	// 0/0 = no data yet: the server must not rewind.
 	outTick = 0;
 	outFrac = 0.0f;
 	if (!g_HasRenderTick) return;

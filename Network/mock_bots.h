@@ -13,7 +13,7 @@ namespace net {
 
 class MockBots {
 public:
-    // v1 pace: 1.5 m amplitude at 0.6 rad/s. v1 fire: 0.5 s burst every 2.0 s.
+    // Pace: 1.5 m amplitude at 0.6 rad/s. Fire: 0.5 s burst every 2.0 s.
     static constexpr float PACE_AMP = 1.5f;
     static constexpr float PACE_W = 0.6f;
     static constexpr double BURST_SECONDS = 0.5;

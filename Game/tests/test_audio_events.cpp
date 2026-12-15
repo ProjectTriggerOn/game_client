@@ -1,10 +1,9 @@
-//=============================================================================
-// test_audio_events.cpp — standalone unit test for audio_events.h.
-// NOT in the vcxproj.  Follows the Game/tests/ standalone convention:
+// Standalone unit test for audio_events.h (not in the vcxproj). Build from the
+// repo root inside a vcvars64 shell:
 //   cl /nologo /std:c++17 /EHsc /W4 /I . /I Audio /I Shared ^
 //      Game\tests\test_audio_events.cpp Audio\audio_events.cpp ^
 //      /Fe:_test_audio_events.exe && _test_audio_events.exe
-// Run from the repo root inside a vcvars64 shell. Needs no audio device.
+// Needs no audio device: that is why the derivation layer makes no audio calls.
 #include "../../Audio/audio_events.h"
 #include <cstdio>
 #include <cstring>
@@ -43,12 +42,9 @@ int CountOf(const AudioEvent* ev, uint8_t n, SoundId id)
     return c;
 }
 
-// Feed one FRESH snapshot and return the events it produced.  The tick bump
-// matters: the derivation treats an unchanged serverTick as "no new snapshot
-// arrived" and stops advancing time once the gap passes
-// SNAPSHOT_STALE_SECONDS, so a test that wants a live stream has to look like
-// one.  The stall test below calls AudioEvents_Derive directly to get the
-// frozen-snapshot behaviour on purpose.
+// Feed one FRESH snapshot and return its events. The tick bump matters: an
+// unchanged serverTick reads as a stalled stream once SNAPSHOT_STALE_SECONDS
+// passes (the stall test calls AudioEvents_Derive directly for exactly that).
 uint8_t Step(AudioEventState& st, Snapshot& s, double dt, AudioEvent* out)
 {
     ++s.serverTick;
@@ -225,10 +221,8 @@ int main()
         const int expected = (int)(1.6 / AudioEventConfig::FOOTSTEP_INTERVAL_RUN);
         CHECK(steps >= expected - 1 && steps <= expected + 1, "run footsteps are paced by the run interval");
 
-        // 5.0 m/s is the server's MAX_WALK_SPEED.  The walk cadence has to be
-        // REACHABLE at exactly that speed: the run threshold used to sit on
-        // 5.0, so a plainly walking player got the run cadence and the walk
-        // interval could never be selected at all.
+        // 5.0 m/s is the server's MAX_WALK_SPEED: the walk cadence must be
+        // reachable at exactly that speed, so the run threshold sits above it.
         Bot(s).velocity = sim::Vec3{5.0f, 0.0f, 0.0f};   // walking
         int walkSteps = 0;
         for (int i = 0; i < 100; ++i) walkSteps += CountOf(ev, Step(st, s, 0.016, ev), SoundId::Footstep);
@@ -290,7 +284,8 @@ int main()
         n = Step(st, s, 0.016, ev);
         CHECK(CountOf(ev, n, SoundId::KillConfirm) == 0, "the reset itself must not emit a stale sting");
 
-        // A fresh kill at a seq below the old lastShownKillSeq must still sting.
+        // New match: a fresh kill at a seq lower than the old lastShownKillSeq
+        // must still sting.
         s.latestKillSeq = 1;
         s.recentKills[0] = KillFeedEntry{ LOCAL_ID, BOT_ID, 0, 1 };
         n = Step(st, s, 0.016, ev);
@@ -318,8 +313,8 @@ int main()
     }
 
     // --- a stalled snapshot stream must not keep the footstep metronome going:
-    //     footsteps integrate frame time against the frozen velocity, so a
-    //     player running when the connection stalled would run forever
+    //     footsteps integrate real frame time against the frozen velocity, so
+    //     a remote player running at the stall would otherwise run forever.
     {
         AudioEventState st{};
         Snapshot s = MakeSnapshot();
@@ -346,7 +341,7 @@ int main()
         CHECK(resumed > 0, "footsteps resume as soon as snapshots start arriving again");
     }
 
-    // --- overflow is dropped and counted, so the caller can log it
+    // --- overflow is dropped AND counted, so the caller can log it
     {
         AudioEventState st{};
         Snapshot s = MakeSnapshot();

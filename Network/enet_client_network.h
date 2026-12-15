@@ -1,5 +1,5 @@
 #pragma once
-// INetwork over ENet: connects to a real game server.
+// INetwork over ENet: connects to a real game server (protocol v2).
 
 #include "i_network.h"
 #include <deque>
@@ -38,14 +38,8 @@ public:
     void BeginJoinSession() override;
     bool IsJoinSettled() const override { return m_JoinPhase == JoinPhase::Idle; }
 
-    // Hard ceiling on the undrained snapshot backlog. Only Game_Update drains
-    // this, and it runs only in the game scene, so any other scene accumulates
-    // forever - the title screen used to bank ~2400 snapshots (1.8 MB) a
-    // minute and replay the lot in the single frame after PLAY, marching the
-    // player through a match that had already finished. 2s of slack is far more
-    // than a frame loop that is keeping up ever needs; past that the oldest is
-    // dropped, because a snapshot is a complete world state and the newest is
-    // the only one that matters.
+    // Cap on the undrained snapshot backlog: only the game scene drains it, so
+    // any other scene would accumulate forever. The oldest is dropped first.
     static constexpr size_t MAX_QUEUED_SNAPSHOTS = 128;  // 2s @ 64Hz
 
     // ENet-specific
@@ -55,9 +49,8 @@ public:
     void SetExpectedMapChecksum(uint32_t c) { m_ExpectedMapChecksum = c; }
 
 #if defined(_DEBUG)
-    // Flood debug mode (Debug builds only; a stress tool, never in Release):
-    // stress-tests the server's inbound-flood mitigation, bypassing
-    // InputProducer's 60Hz send throttle.
+    // Flood debug mode (Debug builds ONLY, a stress tool, never in Release):
+    // stress-tests the server's inbound-flood mitigation, bypassing the per-tick send path.
     enum class FloodMode { Valid = 0, Junk = 1, Oversized = 2 };
     void   SetFloodDebug(bool active, int ratePerSec, int mode);
     void   DriveFloodDebug(double deltaTime);   // call once per frame
@@ -103,8 +96,8 @@ private:
     // Checksum of the locally loaded map (0 = don't verify).
     uint32_t m_ExpectedMapChecksum = 0;
 
-    // m_JoinDeadlineMs is an enet_time_get() stamp; past it PollEvents settles
-    // disconnected so a dead server cannot pin the loading curtain.
+    // Join handshake in flight. m_JoinDeadlineMs is an enet_time_get() stamp;
+    // past it PollEvents settles disconnected so a dead server cannot pin the curtain.
     JoinPhase m_JoinPhase = JoinPhase::Idle;
     uint32_t  m_JoinDeadlineMs = 0;
 

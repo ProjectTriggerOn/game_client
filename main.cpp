@@ -68,7 +68,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 // Frame-cap target time (seconds/frame); 0 = uncapped. Driven by display.max_fps.
 static double g_TargetFrameTime = 0.0;
 
-// Global network interface pointer (used by game.cpp etc.)
 INetwork* g_pNetwork = nullptr;
 #if defined(_DEBUG)
 ENetClientNetwork* g_pFloodNet = nullptr;   // flood debug target (used by ui_bridge.cpp)
@@ -249,8 +248,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	}
 	else
 	{
-		// Mock mode (default): the real GameServer runs in-process with
-		// scripted bots (Network/mock_host.h), simulating the map loaded above.
+		// Mock: the real GameServer in-process with scripted bots, on the map
+		// loaded above.
 		g_MockNetwork.Initialize();
 		g_pNetwork = &g_MockNetwork;
 	}
@@ -261,12 +260,11 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 		g_pNetwork->BeginJoinSession();
 	}
 
-	// Input sampler: PlayerFps samples it once per frame (no update of its own).
+	// Per-frame input sampler; PlayerFps calls Sample(), it has no update.
 	static InputProducer g_InputProducer;
 	extern InputProducer* g_pInputProducer;
 	g_pInputProducer = &g_InputProducer;
 
-	// All MAX_PLAYERS slots start inactive.
 	extern RemotePlayer g_RemotePlayers[];
 	extern bool g_RemotePlayerActive[];
 	for (int i = 0; i < MAX_PLAYERS; i++)
@@ -308,8 +306,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 	Mouse_SetVisible(true);
 
-	// Raise the timer resolution so Sleep(1) in the frame limiter is ~1ms, not
-	// the default ~15ms (paired with timeEndPeriod after the loop).
+	// So Sleep(1) in the frame limiter is ~1ms, not ~15ms.
 	timeBeginPeriod(1);
 
 	double exec_last_time = SystemTimer_GetTime();
@@ -323,8 +320,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 
 	do{
-		// W pump: the retrieving function decides WM_CHAR encoding, and the A
-		// variant turns non-ASCII into '?'.
+		// W pump: the A variant would convert WM_CHAR to ANSI (non-ASCII -> '?').
 		if (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))
 		{
 			TranslateMessage(&msg);
@@ -348,19 +344,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			KeyLogger_Update();
 			MSLogger_Update();
 
-			// Network before the scene (C3 frame order): this frame's snapshots
-			// are in the queue when Game_Update drains them, and the local
-			// player samples, predicts and sends in the same Scene_Update, so
-			// input is never a frame late.
-			//
-			// The mock simulation only runs in the game scene: typing WASD into
-			// a UI text field (ui_test) must not drive anything, and the mock
-			// world stays frozen elsewhere. ENet PollEvents always runs to keep
-			// the connection alive.
+			// Network before the scene, so this frame's snapshots are queued when
+			// Game_Update drains them. The mock only runs in the game scene; ENet
+			// polls always to keep the connection alive.
 			const bool inGameScene = (Scene_GetCurrent() == SCENE_GAME);
 #if defined(_DEBUG)
-			// F8 toggles the flood debug panel. The panel is Modal while open
-			// (UIPolicy_Apply); the flood itself runs in the background.
+			// F8: flood debug panel (Modal while open; the flood runs regardless).
 			if (inGameScene && KeyLogger_IsTrigger(KK_F8))
 			{
 				g_FloodPanelOpen = !g_FloodPanelOpen;
@@ -372,7 +361,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			{
 				g_ENetNetwork.PollEvents();
 #if defined(_DEBUG)
-				g_ENetNetwork.DriveFloodDebug(elapsed_time);   // flood debug mode (background)
+				g_ENetNetwork.DriveFloodDebug(elapsed_time);
 #endif
 			}
 			else if (inGameScene)
@@ -380,20 +369,17 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 				g_MockNetwork.Update(elapsed_time);
 			}
 
-			// UI input: drain UI_InputQueue and dispatch to Ultralight per
-			// InteractiveLevel. Runs every frame in all scenes.
-			// (F1/F2 page-preview shortcuts live in SCENE_UI_TEST's UITest_Update)
 			UI::ProcessInput();
 
-			// Before Scene_Update, so last frame's finished one-shots don't count
-			// against the voice budget while this frame's sounds are allocated.
+			// Reclaim finished voices before this frame's plays allocate, or a
+			// live sound can be dropped against the voice budget.
 			Audio_BeginFrame();
 
 			Scene_Update(elapsed_time);
 
-			// After Scene_Update so this frame's sounds use this frame's view. The
-			// FPS camera, not Graphics/camera.cpp, which is never updated in play.
-			// Outside gameplay it is stale, but only 2D sounds play there.
+			// Listener follows the FPS camera, after Scene_Update. Not Camera_*:
+			// that module is never updated during play. Stale outside gameplay,
+			// which is harmless since only 2D sounds play there.
 			{
 				const DirectX::XMFLOAT3& camPos   = PlayerCamFps_GetPosition();
 				const DirectX::XMFLOAT3& camFront = PlayerCamFps_GetFront();
@@ -401,21 +387,20 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 				Audio_SetListener(listener);
 			}
 
-			// The sole owners of cursor state and UI input level/page. After
-			// Scene_Update so this frame's state changes are seen.
+			// After Scene_Update so this frame's state flips are reflected; these
+			// are the sole owners of cursor and UI level/page.
 			MousePolicy_Apply();
 			UIPolicy_Apply();
 
 			Fade_Update(elapsed_time);
 
-			// Before Scene_Refresh, so a swap requested this frame is applied at
-			// end of frame behind the opaque curtain.
+			// Before Scene_Refresh, so a requested swap applies at end-of-frame
+			// behind the opaque curtain.
 			SceneTransition_Update(elapsed_time);
 
 			SpriteAnime_Update(elapsed_time);
 
-			// Before Direct3D_Clear, so a swap-chain resize lands before this
-			// frame's draw.
+			// Before Direct3D_Clear, so a swap-chain resize precedes this frame's draw.
 			Display::Update(elapsed_time);
 
 			Direct3D_Clear();
@@ -426,8 +411,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 			UI::Render();   // above 3D/2D
 
-			// Death/respawn tint above the UI. Skipped during a scene transition so
-			// it can't paint over the loading curtain.
+			// Above the UI, but not during a scene transition: the curtain owns it.
 			if (!SceneTransition_IsActive())
 				Fade_Draw();
 
@@ -446,8 +430,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 			frame_count++;
 
-			// Frame cap, only meaningful with VSync off: Sleep until the last ~2ms,
-			// then spin. exec_last_time is this frame's start.
+			// Frame cap (only meaningful with VSync off): Sleep until the last
+			// ~2ms, then spin.
 			if (g_TargetFrameTime > 0.0) {
 				const double frameEnd = exec_last_time + g_TargetFrameTime;
 				for (;;) {
@@ -472,7 +456,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	}
 	g_pNetwork = nullptr;
 
-	// Unconditional, like Collision_DebugInitialize: F1 draws it in Release too.
 	Collision_DebugFinalize();
 
 	Cube_Finalize();

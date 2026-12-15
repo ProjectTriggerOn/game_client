@@ -1,10 +1,3 @@
-//=============================================================================
-// remote_player.cpp
-//
-// RemotePlayer: renders the state sampled from its RemoteTimeline at the
-// frame's render tick.
-//=============================================================================
-
 #include "remote_player.h"
 #include "reticle.h"
 #include "shader_3d_ani.h"
@@ -168,9 +161,6 @@ void RemotePlayer::SetTeam(uint8_t teamId)
     m_ReticleCenter = Reticle_GetCenter(m_ReticleModel);
 }
 
-//-----------------------------------------------------------------------------
-// PushState / ResetTimeline
-//-----------------------------------------------------------------------------
 void RemotePlayer::PushState(uint32_t serverTick, const RemotePlayerState& state)
 {
     m_Timeline.Push(serverTick, state);
@@ -182,9 +172,6 @@ void RemotePlayer::ResetTimeline()
     m_SyncMode = "NODATA";
 }
 
-//-----------------------------------------------------------------------------
-// ApplyState - copy a sampled state into the render fields
-//-----------------------------------------------------------------------------
 void RemotePlayer::ApplyState(const RemotePlayerState& s)
 {
     m_RenderPosition = { s.position.x, s.position.y, s.position.z };
@@ -194,9 +181,6 @@ void RemotePlayer::ApplyState(const RemotePlayerState& s)
     m_StateFlags = s.flags;
 }
 
-//-----------------------------------------------------------------------------
-// Update - sample the timeline at the render tick (called every frame)
-//-----------------------------------------------------------------------------
 void RemotePlayer::Update(double elapsed_time, double renderTick)
 {
     if (!m_IsActive) return;
@@ -212,12 +196,10 @@ void RemotePlayer::Update(double elapsed_time, double renderTick)
     m_SyncMode = extrapolated ? "EXTRAP" : "INTERP";
     ApplyState(sampled);
 
-    // Update model facing direction
     m_ModelFront.x = sinf(m_Yaw);
     m_ModelFront.y = 0.0f;
     m_ModelFront.z = cosf(m_Yaw);
 
-    // Update state machine based on velocity
     bool isGrounded = (m_StateFlags & NetStateFlags::IS_GROUNDED) != 0;
     if (m_StateMachine)
     {

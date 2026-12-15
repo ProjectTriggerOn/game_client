@@ -1,15 +1,7 @@
 #pragma once
-//=============================================================================
-// i_network.h
-//
-// The client's link to the authoritative server, protocol v2. Two
-// implementations: ENetClientNetwork (a real server) and MockNetwork (the
-// shared GameServer run in-process with scripted bots).
-//
-// Single-threaded: the main loop pumps the transport (ENet PollEvents or
-// MockNetwork::Update) before Scene_Update, and the game drains snapshots in
-// the same frame.
-//=============================================================================
+// The client's link to the authoritative server (protocol v2): ENetClientNetwork
+// for a real server, MockNetwork for the shared GameServer run in-process.
+// Single-threaded: the main loop pumps the transport before Scene_Update.
 
 #include <cstdint>
 
@@ -23,18 +15,12 @@ public:
     virtual void Initialize() = 0;
     virtual void Finalize() = 0;
 
-    //-------------------------------------------------------------------------
-    // Client -> Server: one InputPacket per predicted tick, carrying that tick
-    // and up to three before it. Sent unsequenced and flushed at once, so the
-    // command leaves this frame instead of at the next service call.
-    //-------------------------------------------------------------------------
+    // One InputPacket per predicted tick (that tick plus up to three before it),
+    // sent unsequenced and flushed at once.
     virtual void SendInputPacket(const InputPacket& packet) = 0;
 
-    //-------------------------------------------------------------------------
-    // Server -> Client: snapshots in arrival order, each with the local time
-    // (SystemTimer_GetTime seconds) it was received; InterpClock is fed from
-    // that receive time, not from the frame time.
-    //-------------------------------------------------------------------------
+    // Snapshots in arrival order, each with its local receive time
+    // (SystemTimer_GetTime seconds); InterpClock is fed from that, not frame time.
     virtual bool ReceiveSnapshot(Snapshot& outSnapshot, double& outRecvTime) = 0;
 
     // Network quality (ENet only; the mock returns defaults).
@@ -45,22 +31,10 @@ public:
     // The DisconnectReason code of the last disconnect (NONE if none).
     virtual uint32_t LastDisconnectReason() const { return DisconnectReason::NONE; }
 
-    //-------------------------------------------------------------------------
-    // Match-room membership - separate from the transport connection on
-    // purpose. A client holds its peer for the life of the process, but a
-    // person on the title screen or the result screen is not playing, and must
-    // not occupy a place in the server's room: if they did, two clients left on
-    // a menu would reach the minimum player count between them and run a match
-    // with nobody in the world, and one player pressing NEXT MATCH would drag
-    // everyone still reading the scoreboard into the next round.
-    //
-    // So the client joins when the player enters the game (PLAY / NEXT MATCH)
-    // and leaves when they go back to a menu or the match ends.
-    //
-    // Both are non-blocking: the caller hides the gap behind the loading curtain
-    // and polls IsJoinSettled to know when to lift it. The mock joins and
-    // leaves its in-process server's slot 0 and settles immediately.
-    //-------------------------------------------------------------------------
+    // Match-room membership, separate from the transport connection: a client on
+    // a menu must not hold a room slot, or idle clients could start a match among
+    // themselves. Join on PLAY / NEXT MATCH, leave on returning to a menu.
+    // Non-blocking: poll IsJoinSettled before lifting the loading curtain.
     virtual void LeaveSession() = 0;
     virtual void BeginJoinSession() = 0;
     virtual bool IsJoinSettled() const { return true; }

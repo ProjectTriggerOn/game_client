@@ -44,7 +44,7 @@ InputCmd MockBots::BuildCommand(Bot& bot, uint32_t tick) const
         return cmd;
     }
 
-    // Strafe along the facing's right axis with the v1 pace sinusoid: the axis
+    // Strafe along the facing's right axis with the pace sinusoid: the axis
     // value is the sinusoid's velocity as a fraction of walk speed.
     const double t = static_cast<double>(tick) * static_cast<double>(sim::TICK_DT);
     const float paceAxis = PACE_AMP * PACE_W / PhysicsConfig::MAX_WALK_SPEED;

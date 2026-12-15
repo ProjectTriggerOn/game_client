@@ -11,14 +11,14 @@ The authoritative server is [game_server](https://github.com/ProjectTriggerOn/ga
 ## Features
 
 - **Direct3D 11** rendering with HLSL shaders (lit, unlit, skeletal animation)
-- **Server-authoritative netcode** with client-side prediction, rollback reconciliation, and snapshot interpolation/extrapolation for remote players
+- **Server-authoritative netcode at 64 Hz** — the client predicts the local player with the *same* simulation code the server runs (`Shared/`, mirrored from game_server), one command per tick, reconciling against every snapshot; remote players are interpolated on a server-tick timeline that is also the view tick the server rewinds to for lag compensation
 - **Up to 10 players** (5v5 team-based) with team-colored models rendered from server state
 - **Three network modes**: mock (offline), local (LAN), remote (internet)
 - **Skeletal animation** via ASSIMP with snapshot-based cross-fade and additive-layer blending
-- **HTML/CSS/JS UI via Ultralight**: title menu, in-game HUD, and pause/settings overlays run as a single-page app composited over the 3D scene. Settings apply live to engine state (e.g. mouse sensitivity) and persist across runs in a machine-written `user_settings.toml`. Debug builds hot-reload edits to `ui_src/` without restarting the game.
-- **3D audio** via a miniaudio backend behind a backend-agnostic facade: four mix buses (SFX/UI/Music/Ambient), per-sound voice pools with priority stealing, and a TOML sound catalog. Gameplay sounds (shots, reloads, jumps, landings, damage, deaths, kill confirms, a per-player footstep metronome) are derived client-side by diffing consecutive server snapshots, so they need no protocol messages of their own. The local player's own weapon/ADS audio comes from the prediction path instead, so it isn't delayed by a round trip. Bus volumes are live settings.
-- **Recoil and weapon feel**: visual punch, real kick, and bloom are predicted locally from `fireCounter` (no RNG) and reconciled against the server, which runs the same mirrored `recoil_math.h`. The crosshair tracks the real spread cone and fades out while ADS. There are also hitmarkers and an under-fire damage vignette.
-- **Impact FX**: surface-aligned bullet-hole decals (fixed ring buffer) and spark particle bursts, driven by a local raycast against the collision world.
+- **HTML/CSS/JS UI via Ultralight** — title menu, in-game HUD, and pause/settings overlays run as a single-page app composited over the 3D scene. Settings apply live to engine state (e.g. mouse sensitivity) and persist across runs via a machine-written `user_settings.toml`; a Debug-only hot-reload re-applies edits to `ui_src/` without restarting the game.
+- **3D audio** via a miniaudio backend behind a backend-agnostic facade — four mix buses (SFX/UI/Music/Ambient), per-sound voice pools with priority stealing, and a TOML sound catalog. Gameplay sounds (shots, reloads, jumps, landings, damage, deaths, kill confirms, a per-player footstep metronome) are *derived* client-side by diffing consecutive server snapshots, so the feature required zero protocol changes; the local player's own shots, reloads, jumps and landings instead come off the prediction path so they aren't delayed by a round trip. Bus volumes are live settings.
+- **Recoil and weapon feel** — visual punch, real kick, and bloom are part of the shared sim state (`Shared/recoil_math.h`, deterministic from `fireCounter`, no RNG), so the predicted recoil is the server's recoil. The crosshair tracks the real spread cone, fades out while ADS, and is backed by hitmarkers and an under-fire damage vignette.
+- **Impact FX** — surface-aligned bullet-hole decals (fixed ring buffer) and spark particle bursts, driven by the predicted shot ray raycast against the map colliders.
 - **Red-dot reticle** drawn on the first- and third-person weapon sights, size tunable live via `weapon.reticle_scale`.
 - **Match flow in the HUD**: team score, kill feed, scoreboard, and an end-of-match result screen, all derived from the snapshot.
 - **Shared `.map` format**: the client loads the map named by `[network].map` from `resource/maps/` (`yard` in the shipped config) and, on connect, checks the server's `MAP_INFO` collision checksum against the map it loaded.
@@ -47,6 +47,21 @@ The post-build step:
 - compiles the HLSL shaders to `.cso` (including the UI compositing shaders `ui_vs`/`ui_ps`) and copies them to `resource/shader/`,
 - copies the Ultralight DLLs and `assimp-vc143-mt.dll` next to the executable (`$(TargetDir)`) so the build tree is runnable (the shipped zip puts them in `bin/` instead),
 - on **Release**, mirrors `ui_src/` into `resource/ui/` and `ThirdParty/ultralight/resources/` into `resource/ultralight/resources/` so both ship with the build. On **Debug** both are read in place from the source tree, which enables hot reload.
+
+Compiler options live in `cl_common.props` (imported by every project). It pins `/fp:precise` and forbids `/fp:fast` / `/fp:contract`: the client's prediction must produce the same floats as the Linux server, or every tick would be "corrected".
+
+### `Shared/` and the float-determinism check
+
+`Shared/` (protocol, sim, input/interp clocks, the server's `GameServer`) is a byte-identical copy of game_server at a named commit. It is never edited here; on every server change it is deleted and re-copied with `git archive`, and committed on its own.
+
+`sim_digest` (in `TriggerOn.sln`) runs a fixed set of scripted sim scenarios and prints a hash per scenario. Its Release|x64 output must be byte-identical to the server's gcc output for the same `Shared/` commit:
+
+```
+msbuild TriggerOn.sln /t:sim_digest /p:Configuration=Release /p:Platform=x64
+x64\Release\sim_digest.exe resource/maps/yard.map --out x64/logs/digest_msvc.txt
+```
+
+then `cmp` it against the server's `digest_gcc_<commit>.txt`.
 
 ## Configuration
 
@@ -129,89 +144,29 @@ PLAY again retries.
 
 #### `mock`: the offline server
 
-`MockServer` is a second implementation of the authoritative server that runs
-inside the client process, behind the same `INetwork` interface as the ENet
-path: same 32 Hz accumulator tick, same `InputCmd` in and `Snapshot` out, same
-`recoil_math.h`. `MockNetwork` is the transport: two mutex-guarded queues where
-the ENet client has a socket. Code above the interface can't tell which one it
-is talking to, so prediction, reconciliation, interpolation, the HUD, the kill
-feed and the snapshot-diff audio all run for real with no server and no network.
+`mock` runs the **real server**: `Shared/server/game_server.cpp`, the same
+`GameServer` the dedicated build runs, stepped in-process at 64 Hz
+(`Network/mock_host.*`) behind an in-memory transport instead of ENet. Nine
+scripted bots join with it, split RED/BLUE. They seek the nearest enemy, strafe
+and burst-fire when they see one, reload, die and respawn; the server sees them
+as ordinary players sending ordinary commands. `MockNetwork` adapts this to
+`INetwork`, so prediction, reconciliation, the clocks, interpolation, the HUD,
+the kill feed and the audio derivation all run against real server behaviour,
+including the match flow: `COUNTDOWN` (5 s) → `PLAYING` → `ENDED`, then NEXT
+MATCH starts a new round.
 
-It simulates:
+What it is not: there is no network. Snapshots arrive with zero latency, loss
+or reordering, so behaviour under latency only shows up in `local` / `remote`.
+`Game/tests/test_net_mock_session.cpp` drives the same host headless and checks
+a clean session end to end (no resync storms, no unexplained corrections, no
+server warnings).
 
-- the local player server-side: movement, collision against the loaded map,
-  gravity and jump, hitscan fire with RPM gating, reload, ammo, death and a 2 s
-  respawn;
-- nine bots (`MAX_PLAYERS - 1`), split RED/BLUE. They pace, can be shot,
-  burst-fire (0.5 s on, 1.5 s off, at 600 RPM), auto-reload when the magazine
-  empties, and die and respawn;
-- lag compensation for shots at them, using a 64-tick (2 s) position ring per
-  bot, rewound to the client's `viewTick` plus its sub-tick fraction, and never
-  interpolating across a respawn teleport;
-- scoring: K/D, team score, the kill-feed ring, and the score/time limits that
-  end the match and set the winning team;
-- spawns read from the loaded map when it has enough of them, falling back to
-  the compiled-in layout otherwise.
+#### Protocol version
 
-Differences from a real server:
-
-| | `mock` | a real server |
-|---|---|---|
-| Match flow | starts in `PLAYING` | `WAITING` → `COUNTDOWN` → `PLAYING` → `ENDED` |
-| Joining | no handshake; PLAY drops straight into a live round | connect → map check → `JOIN_REQUEST` → first snapshot |
-| Minimum players | none | `MatchConfig::MIN_PLAYERS` |
-| Network | in-process queues: no latency, loss, reordering or rate limiting | UDP |
-| Map check | not needed (one process, one map) | `MAP_INFO` collision checksum |
-| Bot aim | bots fire straight along their spawn facing; the RED/BLUE layout produces the crossfire | real opponents aim |
-| Local player | always RED, always id 0 | assigned by the server |
-
-So `mock` exercises the client's simulation and presentation completely and its
-networking not at all. Correction under latency only shows up in `local` /
-`remote`.
-
-## Controls
-
-### Gameplay
-
-| Input | Action |
-|-------|--------|
-| `W` `A` `S` `D` | Move |
-| Mouse | Look |
-| `Space` | Jump |
-| `Left Shift` (hold) | Sprint |
-| Left mouse (hold) | Fire (full-auto) |
-| Right mouse (hold) | Aim down sights |
-| `R` | Reload |
-| `E` | Inspect weapon |
-| `Tab` (hold) | Scoreboard |
-| `Esc` | Pause menu |
-| `F1` | Netcode overlay (see below) |
-
-### Menus
-
-| Input | Action |
-|-------|--------|
-| Left mouse | Confirm |
-| `Esc` | Paused: resume · Settings: back |
-
-### Level editor (`[debug].start_scene = "editor"`, Debug builds only)
-
-| Input | Action |
-|-------|--------|
-| `Left Alt` + mouse drag | Orbit (left) · pan (middle) · dolly (right) |
-| Mouse wheel | Dolly (no `Alt` needed) |
-| `Q` `W` `E` `R` | Select · Move · Rotate · Scale tool |
-| `B` | Drop a 1×1×1 box brush at the cursor's ground hit, grid-snapped |
-| `N` | Drop the current catalog model at the cursor and seed its collider |
-| `[` `]` | Previous / next model in the catalog |
-| `Left Ctrl` (hold) | Invert grid snapping |
-| `F` | Frame the selection |
-| `A` | Frame the whole map |
-| `Delete` | Delete the selection |
-| `Ctrl` + `Z` / `Y` | Undo / redo |
-| `F9` / `F10` | Save / reload the `.map` |
-
-### UI sandbox (`[debug].start_scene = "ui_test"`)
+The ENet connect request carries `PROTOCOL_VERSION` (2). A server built for a
+different version refuses the peer with `DisconnectReason::VERSION_MISMATCH`, and
+the HUD says "Version mismatch — update the client" instead of showing an empty
+world. A full server refuses with `SERVER_FULL` ("Server full").
 
 `F5` title · `F6` HUD · `F7` pause · `F8` settings.
 
@@ -222,28 +177,23 @@ Debug ones. It draws collision wireframes (local capsule green, remote capsules
 red, world AABBs blue for ground and orange for walls, the shot ray yellow) over
 a text readout of:
 
-- **Network**: connected, RTT, packet loss, inputs sent, the undrained snapshot
-  queue, snapshot rate against the expected 32/s, and the gap between
-  consecutive server ticks;
-- **LagComp**: the tick the client is viewing and how far behind now that is,
-  in ticks and milliseconds. This is how far back the server rewinds hitboxes
-  for this client's shots;
-- **Server**: the authoritative tick, time and position, to compare against the
-  predicted one;
-- **Correction**: the reconciliation mode (`OK` / `SOFT` / `RESIM` / `SNAP`) and
-  the current position error in metres;
-- **Input**: the movement axes and button bitfield last sent upstream;
-- **Player**: team, health, player and weapon state, and the local fire counter
-  beside the server's (a desynced shot prediction shows up here first);
-- **Audio**: backend state, live voice count, events derived from the last
+- **Network** — connected, RTT, packet loss, snapshot rate against the expected
+  64/s, the gap between consecutive accepted server ticks, and the newest tick;
+- **Lead** — the server's measured lead of our commands against the lead the
+  input clock steers to, the server's underrun count, and the clock resyncs by
+  kind (jump / pause / renumber);
+- **Corrections** — how many reconciles had to correct the prediction, the last
+  error in metres, and the newest predicted tick;
+- **Interp** — the remote render tick and its delay behind the newest snapshot,
+  in ticks and milliseconds: this is also the view tick every command reports,
+  so it is exactly how far back the server rewinds hitboxes for this client's
+  shots;
+- **Player** — team, health, player and weapon state, fire counter and ammo;
+- **Audio** — backend state, live voice count, events derived from the last
   snapshot diff, and the listener pose feeding the spatialiser;
-- **Remotes**: a line per remote player with team, interpolation mode
-  (`INTERP` / `EXTRAP` / `WAIT` / `SNAP` / `NODATA`, plus `STUCK` when it has
-  stalled), buffered snapshot count, lerp factor and interpolation delay.
-
-## Runtime Files
-
-Unzipped artifact layout:
+- **Remotes** — one line per remote player: team, `INTERP` / `EXTRAP` /
+  `NODATA`, the newest tick its timeline holds, and how far the render tick
+  trails it.
 
 ```
 TriggerOn.exe
@@ -297,7 +247,23 @@ On **Debug** builds the UI is read straight from `ui_src/`, and a file watcher h
 
 ## Tests
 
-`Game/tests/` holds standalone test programs for the engine-independent logic: map I/O, decals, particles, raycasting, recoil math, the rendered-view/recoil-pool sync contract, the dynamic crosshair gap, the audio catalog / snapshot-diff event derivation, and the connect/join session handshake. They are **not** part of `TriggerOn.vcxproj`. Each defines its own `main` and compiles directly with `cl` from a VS developer prompt, e.g.
+**Netcode.** `Game/tests/test_net_*.cpp` cover the command builder, local
+prediction (reconcile, clock resync paths), the remote timeline, and a headless
+mock session against the real `GameServer` with bots. One script builds them
+with the game's Release code-generation flags and runs them:
+
+```
+powershell -File tools/run_net_tests.ps1
+```
+
+Each lists the extra translation units it needs on its first line
+(`// net-test-sources: ...`).
+
+**Everything else.** The other programs in `Game/tests/` cover map I/O, decals,
+particles, raycasting, the dynamic crosshair gap, and the audio catalog /
+snapshot-diff event derivation. They are deliberately **not** part of
+`TriggerOn.vcxproj` — each defines its own `main` and compiles directly with
+`cl` from a VS developer prompt, e.g.
 
 ```
 cl /nologo /std:c++17 /EHsc /W4 /DPARTICLE_TEST_BUILD /I . /I Graphics Game\tests\test_particle.cpp Graphics\particle.cpp /Fe:_test_particle.exe
@@ -305,17 +271,21 @@ _test_particle.exe
 ```
 
 The exact command line for each test is in the comment at the top of its file.
+Recoil math itself is tested on the server side, where `Shared/` lives.
 
-`test_session_join` is not engine-independent: it drives the real
-`ENetClientNetwork` against a running `game_server` and checks the half of the
-protocol the server's own suite cannot. Launching the process joins nothing,
-`BeginJoinSession` completes only once the server has answered with a snapshot,
-the undrained snapshot backlog stays bounded, and leaving gives the slot back.
-Start a server first and point the test at it:
+`test_session_join` drives the real `ENetClientNetwork` against a running
+`game_server` and checks the half of the protocol the server's own suite
+cannot: that launching the process joins nothing, that `BeginJoinSession`
+settles only once the server has answered with a snapshot, that snapshots
+stream at 64 Hz, that the server runs our input packets, that the undrained
+backlog stays bounded, and that leaving gives the slot back. `--version N`
+instead checks that a wrong protocol version is refused with
+`VERSION_MISMATCH`:
 
 ```
 game_server --port=7905 --map=yard.map
 _test_session_join.exe --host <server> --port 7905
+_test_session_join.exe --host <server> --port 7905 --version 1
 ```
 
 ## Project Structure
@@ -323,10 +293,11 @@ _test_session_join.exe --host <server> --port 7905
 ```
 Audio/          miniaudio backend, sound catalog, snapshot-diff event derivation
 Core/           Window, Direct3D init, input, config, timing
-Game/           Game loop, player logic, collision, state machine, scenes, map, impact FX, UI/mouse policies
+Game/           Game loop, local player presentation, state machine, scenes, map, impact FX, UI/mouse policies
 Game/tests/     Standalone unit tests (see Tests)
 Graphics/       Shaders, models (ASSIMP), sprites, textures, camera, lighting, particles, decals, reticle
-Network/        INetwork interface, ENet client, mock server, remote players, shared recoil math
+Network/        INetwork, ENet client, command builder, local prediction, remote timeline, mock host + bots, remote players
+Shared/         Mirrored from game_server (never edited here): protocol, sim, clocks, GameServer
 UI/             Ultralight integration: manager, D3D11 compositor, JS bridge, input queue, filesystem, hot reload
 Shaders/        HLSL source files (3D + UI compositing)
 ui_src/         HTML/CSS/JS UI single-page app (see In-Game UI)

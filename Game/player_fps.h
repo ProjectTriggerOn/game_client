@@ -1,19 +1,13 @@
 #pragma once
-//=============================================================================
-// player_fps.h
-//
-// The local player: first-person arms, weapon animation and the player's
-// predicted state. Movement, firing, ammo, reload and recoil are the shared
-// sim's, stepped by net::LocalPrediction at the server's 64 Hz from one
-// command per tick; this class turns that prediction into what the player
-// sees and hears.
-//=============================================================================
+// The local player's presentation: first-person arms, weapon animation, sound
+// and effects driven by net::LocalPrediction (the shared sim at 64 Hz).
 
 #include <DirectXMath.h>
 #include <string>
 
 #include "collision.h"
 #include "command_builder.h"
+#include "life_edges.h"
 #include "local_prediction.h"
 #include "model.h"
 #include "model_ani.h"
@@ -47,6 +41,8 @@ public:
 	// damage-flash edge are per server tick, so none may be skipped.
 	void ApplyLastShot(const Snapshot& snap);
 	void ApplyHitBy(const Snapshot& snap);
+	// Join / death / respawn: camera facing, fades, the respawn input lock.
+	void ApplyLifeEdges(const Snapshot& snap);
 
 	void Draw();
 
@@ -113,8 +109,7 @@ private:
 	bool m_WasHit = false;
 
 	uint8_t m_TeamId;
-	bool m_Joined;              // first snapshot of this session seen
-	bool m_WasDead;
+	net::LifeEdges m_LifeEdges;
 	double m_RespawnLockTimer;  // >0 = input neutral during the respawn fade
 	// Fire during an ADS transition plays as an additive layer over it.
 	bool m_TransitionFiring;

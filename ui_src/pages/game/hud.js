@@ -1,7 +1,5 @@
-// Exposes PageHud = { onEnter, onExit }. HUD data is pushed from C++ every
-// gameplay frame via window.on*Changed. The handlers are global rather than tied
-// to onEnter so a push before the page is shown still lands, and they no-op
-// until the markup is injected.
+// HUD page. The window.on* push handlers are global, not gated on onEnter, so
+// a push before the page is shown still lands; they no-op until the markup exists.
 
 (function () {
     function setText(selector, text) {
@@ -41,12 +39,8 @@
     };
 
     // C++ → JS: UI::PushMatchPhase(matchState, seconds)
-    //
-    // matchState mirrors the MatchState:: values in Shared/protocol.h. Only PLAYING
-    // is live; the rest are frozen phases the server holds the world in, and
-    // `seconds` is whichever clock that phase is running (the countdown's 3..0
-    // during COUNTDOWN). ENDED is deliberately not banner-worthy — the result
-    // page takes over the screen for it.
+    // Values mirror MatchState:: in Shared/protocol.h. No banner for ENDED: the
+    // result page covers it.
     const MATCH_PLAYING = 0, MATCH_WAITING = 2, MATCH_COUNTDOWN = 3;
 
     window.onMatchPhaseChanged = function (matchState, seconds) {
@@ -62,8 +56,7 @@
             root.classList.remove('hidden');
         } else if (matchState === MATCH_COUNTDOWN) {
             if (label) label.textContent = 'MATCH STARTS IN';
-            // Ceil, so a clock of exactly 3.0 reads "3" and the last fractional
-            // slice still reads "1" rather than flashing a 0.
+            // Ceil, so the last fractional slice reads "1", never a flashed 0.
             if (count) count.textContent = Math.max(1, Math.ceil(seconds));
             root.classList.remove('hidden');
         } else {
@@ -76,9 +69,7 @@
     };
 
     // C++ → JS: UI::PushConnectionError(reason)
-    //
-    // reason mirrors DisconnectReason:: in Shared/protocol.h; 0 (NONE) hides
-    // the banner.
+    // reason mirrors DisconnectReason:: in Shared/protocol.h; 0 hides the banner.
     const CONN_ERRORS = {
         1: 'Version mismatch \u2014 update the client',
         2: 'Server full',
@@ -136,9 +127,8 @@
         if (sb) sb.classList.toggle('hidden', !v);
     };
 
-    // Damage vignette: C++ pulses GameHUD.onDamage; the CSS transition owns the
-    // fade. Looked up on every pulse because hud.js loads before router.js
-    // injects the markup.
+    // Look the vignette up on every pulse: hud.js loads before router.js
+    // injects the markup, so a top-level lookup would capture null.
     let vignetteTimer = 0;
     window.GameHUD = window.GameHUD || {};
     GameHUD.onDamage = () => {

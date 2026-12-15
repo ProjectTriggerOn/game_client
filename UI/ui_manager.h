@@ -6,7 +6,7 @@ struct ID3D11DeviceContext;
 namespace UI {
 
 // How the UI layer absorbs input. Derived each frame by UIPolicy_Apply
-// (ui_policy.h); do not set it anywhere else.
+// (ui_policy.h). Do not set it anywhere else.
 enum class InteractiveLevel {
     Display,      // draw only, no input (HUD during PLAY)
     Interactive,  // consumes input normally (full-screen pages like TITLE)

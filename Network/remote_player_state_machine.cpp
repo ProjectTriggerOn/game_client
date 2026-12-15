@@ -12,9 +12,6 @@ RemotePlayerStateMachine::RemotePlayerStateMachine()
 {
 }
 
-//-----------------------------------------------------------------------------
-// SetPlayerState
-//-----------------------------------------------------------------------------
 void RemotePlayerStateMachine::SetPlayerState(RemoteMoveState state)
 {
     m_PlayerState = state;
@@ -83,10 +80,12 @@ RemoteMoveDirection RemotePlayerStateMachine::CalculateDirection(float velX, flo
     while (relativeAngle > XM_PI) relativeAngle -= XM_2PI;
     while (relativeAngle < -XM_PI) relativeAngle += XM_2PI;
 
+    // 8 sectors of 45 degrees, each centred on its direction (0 = forward).
+    
     float angleDeg = XMConvertToDegrees(relativeAngle); // -180 to 180
     if (angleDeg < 0) angleDeg += 360.0f; // 0 to 360. 0 is Forward.
     
-    // 8 sectors of 45 degrees, each centred on its direction (0 = forward).
+    
     angleDeg += 22.5f;
     if (angleDeg >= 360.0f) angleDeg -= 360.0f;
     

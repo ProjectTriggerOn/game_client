@@ -83,7 +83,7 @@ struct PendingEditor {
 };
 PendingEditor g_pendingEditor;
 
-// The JSContext is reset on every navigation/reload, so rebind game.* each time
+// The JSContext resets on every navigation/reload, so rebind game.* each time
 // the DOM is ready.
 class UILoadListener : public ultralight::LoadListener {
 public:

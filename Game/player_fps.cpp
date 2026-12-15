@@ -41,8 +41,6 @@ PlayerFps::PlayerFps()
 	, m_ModelFront({ 0,0,1 })
 	, m_CamRelativePos({ 0.0f, 0.0f,0.3f })
 	, m_TeamId(PlayerTeam::RED)
-	, m_Joined(false)
-	, m_WasDead(false)
 	, m_RespawnLockTimer(0.0)
 	, m_TransitionFiring(false)
 	, m_Model(nullptr)
@@ -97,8 +95,7 @@ void PlayerFps::ResetSession()
 	m_HitmarkerKill = false;
 	m_HasLatchedShot = false;
 	m_WasHit = false;
-	m_Joined = false;
-	m_WasDead = false;
+	m_LifeEdges.Reset();
 	m_RespawnLockTimer = 0.0;
 	m_TransitionFiring = false;
 	if (m_StateMachine) m_StateMachine->SetWeaponState(WeaponState::TAKING_OUT);
@@ -150,12 +147,8 @@ void PlayerFps::SetTeam(uint8_t teamId)
 	ReloadModels();
 }
 
-//-----------------------------------------------------------------------------
-// PushRecoilToCamera - the camera punch is the recoil pool's view offset,
-// lerped across the tick like the body. The sim applies the same offsets to
-// the shot ray (ComputeShotRay), so what the player sees is where the round
-// goes.
-//-----------------------------------------------------------------------------
+// Camera punch = the recoil pool's view offset, lerped across the tick. The sim
+// applies the same offsets to the shot ray, so the view is where the round goes.
 void PlayerFps::PushRecoilToCamera()
 {
 	float p0 = 0.0f, y0 = 0.0f, p1 = 0.0f, y1 = 0.0f;
@@ -168,29 +161,6 @@ void PlayerFps::PushRecoilToCamera()
 void PlayerFps::OnSnapshot(const Snapshot& snap, double rttSeconds)
 {
 	SetTeam(snap.localTeam);
-
-	const bool dead = (snap.local.flags & NetStateFlags::IS_DEAD) != 0;
-	// Join and respawn face the server's spawn yaw. The predicted yaw cannot
-	// be used: replay re-applies the commands sent before the respawn, which
-	// carry the old camera yaw.
-	if (!m_Joined || (m_WasDead && !dead))
-	{
-		PlayerCamFps_SetYaw(snap.local.yaw);
-		PlayerCamFps_SetPitch(0.0f);
-		m_StateMachine->SetWeaponState(WeaponState::TAKING_OUT);
-		m_RenderOffset = { 0.0f, 0.0f, 0.0f };
-	}
-	if (m_Joined && m_WasDead && !dead)
-	{
-		Fade_Start(RESPAWN_FADE_TIME, false, { 0.0f, 0.0f, 0.0f });
-		m_RespawnLockTimer = RESPAWN_FADE_TIME;
-	}
-	if (m_Joined && !m_WasDead && dead)
-	{
-		Fade_Start(0.5, true, { 0.5f, 0.0f, 0.0f });
-	}
-	m_Joined = true;
-	m_WasDead = dead;
 
 	const sim::Vec3 before = m_Prediction.Current().position;
 	net::PredictionOutput out;
@@ -230,7 +200,10 @@ void PlayerFps::Update(double elapsed_time)
 
 	// Sample before stepping, in the same frame: the input a tick is built
 	// from is never a frame old.
-	const net::FrameInput in = g_pInputProducer ? g_pInputProducer->Sample() : net::FrameInput{};
+	net::FrameInput in = g_pInputProducer ? g_pInputProducer->Sample() : net::FrameInput{};
+	// Commands sent while we still see ourselves dead reach the server after
+	// the respawn: neutral movement and no edges, yaw still free.
+	if (m_LifeEdges.SeenDead()) in.neutral = true;
 	m_Builder.Latch(in);
 
 	uint32_t viewTick = 0;
@@ -271,11 +244,8 @@ void PlayerFps::Update(double elapsed_time)
 	UpdateWeaponAnimation(in, fired, elapsed_time);
 }
 
-//-----------------------------------------------------------------------------
-// UpdateWeaponAnimation - the arms follow the predicted sim state: reload,
-// inspect and ADS from its flags, firing from this frame's fired steps. Only
-// the one-shot animations (ADS in/out, fire, draw) time out on their own.
-//-----------------------------------------------------------------------------
+// The arms follow the predicted sim flags (reload, inspect, ADS) and this
+// frame's fired steps. Only the one-shot animations time out on their own.
 void PlayerFps::UpdateWeaponAnimation(const net::FrameInput& in, bool fired, double elapsed_time)
 {
 	if (!m_StateMachine) return;
@@ -372,7 +342,7 @@ void PlayerFps::UpdateWeaponAnimation(const net::FrameInput& in, bool fired, dou
 	{
 		m_StateMachine->Update(elapsed_time, m_Animator);
 		// The state machine stops additive layers outside ADS; re-assert the
-		// fire layer every frame of a transition, as v1 did.
+		// fire layer every frame of a transition.
 		if (m_TransitionFiring)
 			m_Animator->PlayAdditive(4, false, 1.0f);
 	}
@@ -383,7 +353,7 @@ void PlayerFps::Draw()
 	if (!m_Model) return;
 
 	// Arms are attached to the camera: basis at camera position + m_CamRelativePos.
-	
+
 	XMFLOAT3 camPos = PlayerCamFps_GetPosition();
 	XMFLOAT3 camFront3 = PlayerCamFps_GetFront();
 	
@@ -398,6 +368,8 @@ void PlayerFps::Draw()
 		+ cRight * m_CamRelativePos.x 
 		+ cUp * m_CamRelativePos.y 
 		+ cFront * m_CamRelativePos.z;
+
+
 
 	XMMATRIX world = XMMatrixIdentity();
 	world = XMMatrixRotationX(XMConvertToRadians(-90.0f)) * world; // Rotate -90 degrees around X to align model's up with world's up
@@ -444,10 +416,7 @@ DirectX::XMFLOAT3 PlayerFps::GetVelocity() const
 	return ToXM(m_Prediction.Current().velocity);
 }
 
-//-----------------------------------------------------------------------------
-// GetRenderPosition - the body between the last two predicted ticks, plus the
-// decaying correction offset.
-//-----------------------------------------------------------------------------
+// Lerp between the last two predicted ticks plus the decaying correction offset.
 DirectX::XMFLOAT3 PlayerFps::GetRenderPosition() const
 {
 	const XMFLOAT3 p = Lerp(m_Prediction.Previous().position, m_Prediction.Current().position,
@@ -496,6 +465,30 @@ void PlayerFps::ApplyLastShot(const Snapshot& snap)
 	{
 		m_LastLatchedShotSeq = snap.lastShotSeqMod;
 		m_HasLatchedShot     = true;
+	}
+}
+
+void PlayerFps::ApplyLifeEdges(const Snapshot& snap)
+{
+	const net::LifeEdge edge = m_LifeEdges.OnAccepted(snap);
+	// Join and respawn face the server's spawn yaw, which only the edge
+	// snapshot itself carries (later ones hold the yaw of commands sent while
+	// dead).
+	if (edge == net::LifeEdge::JOINED || edge == net::LifeEdge::RESPAWNED)
+	{
+		PlayerCamFps_SetYaw(snap.local.yaw);
+		PlayerCamFps_SetPitch(0.0f);
+		m_StateMachine->SetWeaponState(WeaponState::TAKING_OUT);
+		m_RenderOffset = { 0.0f, 0.0f, 0.0f };
+	}
+	if (edge == net::LifeEdge::RESPAWNED)
+	{
+		Fade_Start(RESPAWN_FADE_TIME, false, { 0.0f, 0.0f, 0.0f });
+		m_RespawnLockTimer = RESPAWN_FADE_TIME;
+	}
+	if (edge == net::LifeEdge::DIED)
+	{
+		Fade_Start(0.5, true, { 0.5f, 0.0f, 0.0f });
 	}
 }
 

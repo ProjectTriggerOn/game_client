@@ -8,6 +8,10 @@
 
 void PlayerCamFps_Initialize();
 void PlayerCamFps_Finalize();
+// This frame's mouse delta -> raw yaw/pitch. Must run before the input sampler
+// reads the raw angles, or every command carries the previous frame's aim.
+void PlayerCamFps_ApplyMouseLook();
+// View from the (already updated) angles plus the recoil punch.
 void PlayerCamFps_Update(double elapsed_time, const DirectX::XMFLOAT3& camera_position);
 
 const DirectX::XMFLOAT3& PlayerCamFps_GetFront();

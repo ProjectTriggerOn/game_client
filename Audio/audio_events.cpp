@@ -50,19 +50,9 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
         else if (dropped < 0xFF) ++dropped;
     };
 
-    // -------------------------------------------------------------------------
-    // Staleness.  The caller re-derives from the newest snapshot every frame,
-    // and "a snapshot arrived at some point this session" is not the same claim
-    // as "this snapshot is current".  On an ENet stall or drop the same
-    // snapshot is handed in frame after frame; the delta-based signals are
-    // inert then (nothing changed, so no edge and no counter delta), but the
-    // footstep metronome integrates real frame time against a frozen velocity
-    // and would keep a stalled runner's steps going forever.
-    //
-    // Freezing dt rather than returning early is deliberate: it neutralises the
-    // one time-integrating signal and leaves everything else untouched, so the
-    // instant the stream resumes the normal delta path picks up where it left
-    // off with no re-priming and no special case.
+    // Stale snapshot: freeze dt rather than return early. Only the footstep
+    // metronome integrates time; everything else is delta-based and resumes
+    // with no re-priming when the stream does.
     if (!st.tickPrimed || snap.serverTick != st.lastTickId) {
         st.lastTickId   = snap.serverTick;
         st.tickPrimed   = true;
@@ -74,12 +64,8 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
 
     bool seen[MAX_PLAYERS] = {};
 
-    // -------------------------------------------------------------------------
-    // Per-player derivation.  The local player is handled by the same code with
-    // one carve-out: their shots, reloads, jumps and landings are played from
-    // the predicted step events the instant the tick runs, so replaying them
-    // from the snapshot one RTT later would double every one.
-    // -------------------------------------------------------------------------
+    // The local player's shots, reloads, jumps and landings play from predicted
+    // step events; replaying them from the snapshot an RTT later would double them.
     auto derivePlayer = [&](uint8_t pid, const AudioPlayerView& cur, bool isLocal) {
         if (pid >= MAX_PLAYERS) return;
         seen[pid] = true;
@@ -126,9 +112,7 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
         if (Rise(pv.flags, cur.flags, NetStateFlags::IS_DEAD))
             push(SoundId::Death, emitId);
 
-        // Footsteps: a metronome per player, paced by horizontal speed.  Phase
-        // is held rather than reset so a player who stops and starts does not
-        // get a step on every keypress.
+        // Footstep metronome paced by horizontal speed.
         const bool grounded = (cur.flags & NetStateFlags::IS_GROUNDED) != 0;
         const bool dead     = (cur.flags & NetStateFlags::IS_DEAD) != 0;
         const float speed   = HorizontalSpeed(cur.velocity);

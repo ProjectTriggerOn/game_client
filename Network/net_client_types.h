@@ -1,10 +1,5 @@
 #pragma once
-//=============================================================================
-// net_client_types.h
-//
-// Client-only network types: the debug readout and the conversions between the
-// shared sim's vectors and DirectXMath.
-//=============================================================================
+// Client-only network types: the debug readout and sim <-> DirectXMath conversions.
 
 #include <DirectXMath.h>
 #include <cstdint>
@@ -14,10 +9,8 @@
 inline DirectX::XMFLOAT3 ToXM(sim::Vec3 v) { return { v.x, v.y, v.z }; }
 inline sim::Vec3 ToSim(const DirectX::XMFLOAT3& v) { return { v.x, v.y, v.z }; }
 
-//-----------------------------------------------------------------------------
-// NetworkDebugInfo - what the debug overlay shows, filled by Game_Update from
-// the accepted snapshots and the local prediction.
-//-----------------------------------------------------------------------------
+// Debug overlay readout, filled by Game_Update from the accepted snapshots and
+// the local prediction.
 struct NetworkDebugInfo {
     bool hasData = false;
     uint32_t lastServerTick = 0;

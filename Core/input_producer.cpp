@@ -1,8 +1,4 @@
-//=============================================================================
-// input_producer.cpp
-//
 // The only place that reads the keyboard and mouse for gameplay.
-//=============================================================================
 
 #include "input_producer.h"
 #include "game.h"

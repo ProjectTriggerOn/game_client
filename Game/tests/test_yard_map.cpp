@@ -1,15 +1,13 @@
-// Invariants over the generated resource/maps/yard.map.
-//
-// Not part of TriggerOn.vcxproj (it defines its own main). Build and run from
-// the repo root, after tools/yard_convert.cpp has produced the map:
+// Invariants over the generated resource/maps/yard.map (not in the vcxproj;
+// it defines its own main). Build and run from the repo root, after
+// tools/yard_convert.cpp has produced the map:
 //
 //   cl /nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I Game /I Shared
 //      Game\tests\test_yard_map.cpp /Fe:_test_yard_map.exe
 //   _test_yard_map.exe
 //
-// The generator checks these too; this guards the file that actually ships
-// against a stale map, a hand edit, or a loosened generator rule. It asserts
-// properties, not bytes, so re-dressing the yard does not break it.
+// Guards the file that actually ships (stale, hand-edited, or a loosened
+// generator rule). Asserts properties, not bytes, so re-dressing the yard is fine.
 #include "map_io.h"
 
 #include <cmath>
@@ -66,7 +64,8 @@ int main() {
 
     // --- Shape -------------------------------------------------------------
     CHECK(d.colliders.size() >= 25, "at least 25 colliders");
-    // Guards against a map that lost its dressing, not against a tidier layout.
+    // Guards against a map that generated but lost its dressing, not against
+    // a legitimately tidier layout.
     CHECK(d.models.size()    >= 120, "the yard is still dressed");
     CHECK(d.spawns.size()    == 12, "12 spawns (6 per team)");
     CHECK(d.lights.size()    == 5,  "one sun plus four lamp fills");
@@ -82,7 +81,7 @@ int main() {
     CHECK(clips == 4, "four boundary clips enclose the yard");
 
     // --- Geometry is FBX, not box brushes ----------------------------------
-    // The yard is built from real assets; only the ground slab is still a box.
+    // The yard is built from real assets; only the ground slab is a box.
     int boxBrushes = 0, containers = 0, badAssetPaths = 0;
     for (const auto& m : d.models) {
         if (IsBoxBrush(m)) { boxBrushes++; continue; }
@@ -97,8 +96,7 @@ int main() {
     CHECK(containers >= 16, "at least the 16 containers the layout calls for");
 
     // --- No collider may overlap another -----------------------------------
-    // Containers written twice, crossing through one another, make a map
-    // unusable.
+    // e.g. containers written twice, crossing through one another.
     int overlaps = 0;
     for (size_t i = 0; i < d.colliders.size(); i++) {
         for (size_t j = i + 1; j < d.colliders.size(); j++) {

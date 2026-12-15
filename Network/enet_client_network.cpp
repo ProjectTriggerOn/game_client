@@ -265,12 +265,9 @@ void ENetClientNetwork::BeginJoinSession()
     m_TotalSnapshotsReceived = 0;
 }
 
-//-----------------------------------------------------------------------------
-// SendInputPacket - one packet per predicted tick, unsequenced on channel 0.
-// Each packet repeats the previous three commands, so a lost one costs nothing,
-// and an old one arriving late is harmless. Flushed at once: waiting for the
-// next PollEvents would add up to a frame of latency to every command.
-//-----------------------------------------------------------------------------
+// One unsequenced packet per predicted tick on channel 0, repeating the previous
+// three commands so a lost packet costs nothing. Flushed now, not at the next
+// PollEvents, to save up to a frame of latency.
 void ENetClientNetwork::SendInputPacket(const InputPacket& inputPacket)
 {
     if (!m_pServerPeer || !m_IsConnected) return;
@@ -297,9 +294,6 @@ bool ENetClientNetwork::ReceiveSnapshot(Snapshot& outSnapshot, double& outRecvTi
     return true;
 }
 
-//-----------------------------------------------------------------------------
-// Network quality stats from ENet peer
-//-----------------------------------------------------------------------------
 uint32_t ENetClientNetwork::GetRTT() const
 {
     if (m_pServerPeer && m_IsConnected)
@@ -357,9 +351,9 @@ void ENetClientNetwork::DriveFloodDebug(double deltaTime)
         {
         case FloodMode::Valid:
         {
-            // A well-formed INPUT packet (one zeroed, all-finite command), so it
-            // passes the server's decoder and reaches the input queue,
-            // UNSEQUENCED like the real client — exercises L1 (token bucket) / L3.
+            // A well-formed INPUT packet (one zeroed, all-finite command), sent
+            // UNSEQUENCED like the real client, so it reaches the input queue and
+            // exercises the server's token bucket.
             uint8_t buf[1 + sizeof(InputPacket)];
             buf[0] = static_cast<uint8_t>(PacketType::INPUT);
             InputPacket input{};
@@ -370,14 +364,14 @@ void ENetClientNetwork::DriveFloodDebug(double deltaTime)
         }
         case FloodMode::Junk:
         {
-            // Wrong length and unknown type: the server's junk-packet path.
+            // Wrong length + unknown type, to exercise the server's junk-packet path.
             uint8_t buf[5] = { 0xEE, 1, 2, 3, 4 };
             packet = enet_packet_create(buf, sizeof(buf), ENET_PACKET_FLAG_UNSEQUENCED);
             break;
         }
         case FloodMode::Oversized:
         {
-            // >1024 bytes, unreliable (sequenced) so ENet fragments it: exercises
+            // >1024 bytes, unreliable (sequenced) so ENet fragments it, exercising
             // the server's maximumPacketSize reassembly cap without a reliable
             // retransmit backlog. Use a modest rate for this mode.
             uint8_t buf[1500];

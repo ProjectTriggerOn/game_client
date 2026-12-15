@@ -1,10 +1,9 @@
 // Standalone unit test for the dynamic crosshair inner gap.
 // Build: cl /std:c++17 /EHsc /I . /I Shared Game\tests\test_crosshair_gap.cpp
 //
-// The gap uses the recoil pool's decaying punch plus the movement term, the
-// same inputs the server feeds RecoilSpreadRadians. It must not see shotKick:
-// that is a permanent aim offset the camera already follows, and feeding it in
-// pins the gap at GAP_MAX for the rest of the player's life.
+// The gap uses the same inputs as the server's RecoilSpreadRadians, with the
+// DECAYING punch only. It must NOT see shotKick: that is a permanent aim offset
+// the camera already follows, and feeding it in pins the gap at GAP_MAX.
 #include "../crosshair_gap.h"
 #include "recoil_math.h"
 #include <cstdio>
@@ -45,7 +44,7 @@ int main()
         CHECK(gap < Crosshair::GAP_MAX_PX, "fresh spawn: settled gap under the cap");
     }
 
-    // 2. After a magazine, a rested crosshair returns to the same settled gap;
+    // 2. After a magazine, a RESTED crosshair returns to the same settled gap:
     //    shotKick must not leak into it.
     {
         const RecoilState rs = RestedAfterOneMag();
@@ -80,7 +79,7 @@ int main()
               "ADS: settled gap tighter than HIP");
     }
 
-    // 5. Movement widens the gap (HIP x1.5, ADS x1.3).
+    // 5. Movement widens the gap (HIP ×1.5 / ADS ×1.3 penalty).
     {
         const RecoilState spawn{};
         const float still   = Crosshair::GapTargetPixels(spawn, PlayerTeam::RED, false, 0.0f);

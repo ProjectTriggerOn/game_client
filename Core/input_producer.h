@@ -1,15 +1,7 @@
 #pragma once
-//=============================================================================
-// input_producer.h
-//
-// Samples this frame's gameplay input. PlayerFps latches the sample into its
+// Per-frame gameplay input sampler. PlayerFps latches the sample into its
 // net::CommandBuilder, which builds one command per 64 Hz predicted tick; the
 // sample itself is never sent.
-//
-// Data Flow:
-//   KeyLogger/MSLogger -> InputProducer::Sample -> CommandBuilder::Latch
-//     -> LocalPrediction (one InputCmd per tick) -> INetwork::SendInputPacket
-//=============================================================================
 
 #include "command_builder.h"
 

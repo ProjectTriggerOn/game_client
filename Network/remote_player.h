@@ -1,14 +1,7 @@
 #pragma once
-//=============================================================================
-// remote_player.h
-//
-// Represents another player in the game world, controlled by server data.
-//
-// Sync: every snapshot's state is pushed into a RemoteTimeline keyed by server
-// tick. Once per frame the game samples it at the shared render tick from
-// InterpClock (interpolate between ticks, extrapolate briefly past the newest,
-// then hold).
-//=============================================================================
+// Another player, driven by server data: each snapshot's state goes into a
+// RemoteTimeline keyed by server tick, sampled once per frame at the shared
+// InterpClock render tick.
 
 #include <DirectXMath.h>
 #include <string>

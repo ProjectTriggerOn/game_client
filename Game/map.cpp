@@ -1,5 +1,5 @@
 // Loads a runtime .map (map_io.h): box brushes -> cube draws, FBX props ->
-// model draws, AABBs -> physics.
+// model draws, AABBs -> sim colliders.
 
 // map_io.h uses std::fopen (portable C I/O shared with the Linux server);
 // silence MSVC's fopen_s deprecation (C4996, promoted to error by /sdl).
@@ -51,8 +51,7 @@ namespace {
 	int            g_CubeTexId = -1;
 	mapio::MapData g_LoadedMap;
 	bool           g_MapLoaded = false;
-	// The loaded map's colliders in the shared sim's form; rebuilt on every
-	// load so prediction, the mock server and effects all see the same boxes.
+	// Rebuilt on every load so prediction and effects see the same boxes.
 	std::vector<sim::Collider> g_Colliders;
 
 	const char* kDefaultMapPath = "resource/maps/default.map";
@@ -68,8 +67,6 @@ namespace {
 
 	// Upload the LIGHT_MAX_POINT_LIGHTS point lights closest to `origin`; the
 	// rest are dropped with a warning rather than truncated by the shader bound.
-	// Called at load with the map origin, then every frame with the camera
-	// position so local lights follow the player through a large level.
 	void Map_UploadPointLights(const DirectX::XMFLOAT3& origin) {
 		const auto& mapLights = g_LoadedMap.lights;
 		std::vector<const mapio::MapLight*> candidates;
@@ -217,8 +214,6 @@ void Map_Initialize() {
 	g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg");
 
 	// Slot 0 is stone (the fallback); slot ids are part of authored .map data.
-	// The yard draws its containers, crates and walls as FBX props, so the only
-	// brush texture it needs is the yard's concrete.
 	struct TexEntry { const wchar_t* path; };
 	const TexEntry kPalette[] = {
 		{ L"resource/texture/ground_concrete.png" },   // 1
@@ -274,7 +269,6 @@ void Map_Draw() {
 	for (const auto& b : g_Boxes) {
 		mtxW = XMMatrixScaling(b.scale.x, b.scale.y, b.scale.z)
 		     * XMMatrixTranslation(b.position.x, b.position.y, b.position.z);
-		// Unknown ids and failed slots fall back to stone.
 		int texId = g_CubeTexId;
 		if (b.textureId < g_BoxTexPalette.size() && g_BoxTexPalette[b.textureId] >= 0)
 			texId = g_BoxTexPalette[b.textureId];

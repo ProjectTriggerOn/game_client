@@ -1,33 +1,13 @@
-// Generates resource/maps/yard.map, a small container yard of about
-// 33 x 31 m. The containers set the scale: each is a 20 ft ISO container.
+// Generates resource/maps/yard.map: a container yard scaled by its 20 ft ISO
+// containers to ~33 x 31 m.
 //
-// All geometry except the ground slab is an FBX from resource/model (the Low
-// Poly Shooter Pack plus the container from tools/blender_build_assets.py).
-// Size, pivot and orientation are measured from the FBX (see Measure) with the
-// same Assimp flags and node-transform baking as Graphics/model.cpp, and
-// colliders come from those same bounds, so visuals and collision cannot
-// disagree. The result is validated before it is written (no overlapping
-// colliders, nothing solid outside the yard, no spawn inside geometry, no prop
-// buried in a solid); any violation aborts.
-//
-// Every piece of geometry is an FBX from resource/model: the Low Poly Shooter
-// Pack's props, plus the container authored in tools/blender_build_assets.py.
-// The only box brush left is the ground slab. Nothing is scaled by eye and
-// nothing carries a hand-written collider, because both of those produced the
-// previous attempt's failures — containers interpenetrating each other, and
-// props rendering on their backs inside colliders twice their size.
-//
-// Two rules keep it that way:
-//
-//   1. Size, pivot and orientation are MEASURED from the FBX at generation
-//      time (see Measure), through the same Assimp flags and the same node
-//      transform baking Graphics/model.cpp performs. Anything the player can
-//      collide with gets its collider from those same measured bounds, so the
-//      visual and the collision volume cannot disagree.
-//   2. The result is validated before it is written: no two colliders may
-//      overlap, nothing solid may leave the yard, no spawn may sit inside
-//      geometry, and no decorative prop may be buried in a solid. A violation
-//      aborts rather than shipping a broken map.
+// All geometry is FBX from resource/model except the ground slab, and nothing
+// is scaled by eye or given a hand-written collider. Size, pivot and
+// orientation are measured from the FBX (see Measure) with the same Assimp
+// flags and node-transform baking as Graphics/model.cpp; colliders come from
+// those same bounds, so visuals and collision agree. Before writing, Validate
+// checks for overlapping colliders, solid geometry outside the yard, spawns in
+// geometry and buried decorative props; any violation aborts.
 //
 // Build and run from the client repo root inside a VS developer prompt:
 //   cl /nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I Game /I Shared
@@ -63,9 +43,9 @@ constexpr float CL = 6.06f;     // ISO 20 ft container: length
 constexpr float CW = 2.44f;     //                      width
 constexpr float CH = 2.59f;     //                      height
 
-// Built from the centre outwards, with the yard edge placed on the outer face
-// of the perimeter containers so there is no gap behind them for the player
-// (0.70 m across) to slip into.
+// The layout is built from the centre outwards with the yard edge on the outer
+// face of the perimeter containers: any gap behind them becomes a lane around
+// the perimeter (the player is 0.70 m across).
 constexpr float ALLEY_X = 2.40f;   // north-south alley through the middle
 constexpr float ALLEY_Z = 2.60f;   // east-west alley
 constexpr float LANE_EW = 3.66f;   // centre block to the east/west containers
@@ -89,7 +69,8 @@ constexpr float CLIP_H = 6.5f;
 constexpr float PLAYER_RADIUS = 0.35f;
 constexpr float PLAYER_HEIGHT = 1.70f;
 
-// Index into g_BoxTexPalette in Game/map.cpp. Only the ground slab is a box brush.
+// Box-brush palette; see g_BoxTexPalette in Game/map.cpp. The ground slab is
+// the only box brush, so it is the only entry.
 enum BoxTex : uint32_t { TEX_GROUND = 1 };
 
 struct Box { float mn[3], mx[3]; };
@@ -140,10 +121,9 @@ mapio::MapAABB AabbFrom(const Box& b, bool ground = false) {
                            static_cast<uint8_t>(ground ? 1 : 0), { 0, 0, 0 } };
 }
 
-// Asset measurement mirrors Graphics/model.cpp (same import flags, node
-// transform baked in), so what we measure is what ModelDraw renders. No
-// per-asset orientation fix is needed: tools/blender_build_assets.py
-// normalises the pack's axis conventions when it re-exports the assets.
+// Mirrors Graphics/model.cpp (same import flags, node transform baked in), so
+// what is measured is what ModelDraw renders. Axis conventions are normalised
+// by tools/blender_build_assets.py.
 struct AssetInfo {
     float mn[3], mx[3];   // metres, node transform and unit scale applied
     float unit;           // metres per FBX unit
@@ -193,9 +173,9 @@ const AssetInfo& Measure(const std::string& stem) {
     AccumulateNode(scene, scene->mRootNode, aiMatrix4x4(), mn, mx);
     aiReleaseImport(scene);
 
-    // Some assets are in centimetres and some in metres. Nothing in metres is
-    // larger than the 7.2 m watchtower and nothing in centimetres is smaller
-    // than the 28 cm ammo box, so a 10-unit threshold separates them.
+    // Assets come in centimetres or metres. Nothing in metres exceeds the 7.2 m
+    // watchtower and nothing in centimetres is under the 28 cm ammo box, so a
+    // 10-unit threshold separates them.
     const float biggest = std::max(std::max(mx.x - mn.x, mx.y - mn.y), mx.z - mn.z);
     info.unit = biggest > 10.0f ? 0.01f : 1.0f;
 
@@ -319,9 +299,9 @@ void DecorContainer(float cx, float cz, bool alongX, int variant, int level) {
          alongX ? 0.0f : 90.0f);
 }
 
-// A climbable step flush against a centre block's face. From its 1.31 m top a
-// 1.6 m jump clears the 2.59 m container roof. One crate rather than a heap of
-// small boxes, because collision is a single AABB either way.
+// A climbable step flush against a centre block's face: from its 1.31 m top a
+// 1.6 m jump clears the 2.59 m container roof. One crate, not a heap, because
+// collision is a single AABB either way.
 void StepCrate(const std::string& name, float cx, float cz, float yaw) {
     SolidProp(name, "SM_Crate_Small", cx, 0.0f, cz, yaw);
 }
@@ -416,19 +396,19 @@ int main() {
     std::strncpy(d.name,   "yard",  sizeof(d.name) - 1);
     std::strncpy(d.author, "converter", sizeof(d.author) - 1);
 
-    // Ground: one collider for the world floor, a textured slab for the yard,
-    // and a wider apron so the engine's grid plane never shows.
+    // Ground: one collider for the world floor, one textured slab for the
+    // yard, and a wider apron so the engine's grid plane never shows.
     g_Colliders.push_back(mapio::MapAABB{ -128.0f, -1.0f, -128.0f,
                                            128.0f,  0.0f,  128.0f, 1, {0,0,0} });
-    // The yard slab's top sits slightly above y = 0 because MeshField_Draw
-    // ignores its matrix and draws the grid at y = 0, which would z-fight a
-    // slab topped at 0. default.map uses that grid as its floor, so the slab
-    // moves rather than the grid. Collision stays at y = 0.
+    // Both slabs sit slightly above y = 0: MeshField_Draw ignores its matrix
+    // and draws the grid at y = 0 (default.map uses it as its floor), so a slab
+    // topped at 0 would z-fight it. The collision plane stays at y = 0.
     EmitGroundSlab(0.0f, -0.60f, 0.0f, 220.0f, 0.50f, 220.0f);                       // apron, top at -0.35
     EmitGroundSlab(0.0f, -0.21f, 0.0f, 2.0f * HX + 4.0f, 0.50f, 2.0f * HZ + 4.0f);   // yard,  top at +0.04
 
-    // Centre: a 2x2 of blocks, each two east-west containers, with the
-    // 2.4 m north-south and 2.6 m east-west alleys crossing between them.
+    // Centre: four blocks of two east-west containers each, arranged 2x2. The
+    // 2.4 m north-south and 2.6 m east-west alleys between them are the yard's
+    // central crossing.
     for (int ix = 0; ix < 2; ix++) {
         for (int iz = 0; iz < 2; iz++) {
             const float sx = ix ? 1.0f : -1.0f;
@@ -442,15 +422,16 @@ int main() {
     }
 
     // North and south edges: one container square to the yard and a second
-    // staggered behind it. The reference leans the second against the first;
-    // staggering keeps the cut-through gap while staying axis-aligned. Mirrored
-    // under 180 degree rotation so both teams' halves match.
+    // staggered behind it. The reference leans that second container against
+    // the first; axis-aligned, the stagger keeps the gap you can cut through.
+    // Rotated 180 degrees so the east and west halves stay identical.
     Container("north-inner", -1.5f, -NS_INNER, true, 3);
     Container("north-outer",  1.5f, -NS_OUTER, true, 2);
     Container("south-inner",  1.5f,  NS_INNER, true, 3);
     Container("south-outer", -1.5f,  NS_OUTER, true, 2);
 
-    // East and west edges: two north-south containers each, mirrored across x.
+    // East and west edges: two north-south containers each, near the wall,
+    // mirrored across x so neither team's half is favoured.
     const float EW_Z = -1.20f;
     Container("west-outer", -EW_OUTER, EW_Z, false, 0);
     Container("west-inner", -EW_INNER, EW_Z, false, 3);
@@ -458,7 +439,7 @@ int main() {
     Container("east-inner",  EW_INNER, EW_Z, false, 3);
 
     // Roof access: a step crate flush against one face of each centre block,
-    // offset by its measured half-depth. It is square in plan, so the 90 degree
+    // offset by its measured half-depth. It is square in plan, so a 90 degree
     // yaw does not change that offset.
     const AssetInfo& stepAsset = Measure("SM_Crate_Small");
     const float stepHalf = stepAsset.ok ? (stepAsset.mx[2] - stepAsset.mn[2]) * 0.5f : 0.65f;
@@ -482,8 +463,9 @@ int main() {
     EmitClip("clip-east",  Box{ {  HX,        0.0f, -HZ },
                                 {  HX + 1.0f, CLIP_H,  HZ } });
 
-    // Visible boundary: wall panels just inside the clips, with stacked
-    // containers behind so it still reads as solid from a container roof.
+    // The visible boundary: a run of wall panels just inside the clips, with
+    // stacked containers behind them so the barrier still reads as solid from
+    // a container roof.
     {
         const AssetInfo& wall = Measure("SM_Wall_001");
         const float wallLen = wall.ok ? (wall.mx[0] - wall.mn[0]) : 5.89f;
@@ -502,7 +484,8 @@ int main() {
         Prop_IfClear("SM_Wall_002",  HX - 1.3f, 0.0f,  HZ - 1.3f, 180.0f);
     }
 
-    // Beyond the boundary, visual only.
+    // Beyond the boundary: stacked containers, watchtowers and yard buildings.
+    // Visual only.
     {
         int k = 0;
         for (float x = -15.0f; x <= 15.0f; x += CL + 0.2f, k++)
@@ -527,7 +510,8 @@ int main() {
             Prop("SM_Scaffolding", -HX - 6.2f, 0.0f, -12.0f + 5.0f * static_cast<float>(i));
     }
 
-    // Yard dressing, decoration only. Must stay clear of solids (validated).
+    // Yard dressing: decoration only, placed clear of the solids so nothing
+    // looks half-buried. The validator enforces that.
     {
         Prop("SM_Explosive_Barrel", -13.4f, 0.0f, -13.6f,  12.0f);
         Prop("SM_Explosive_Barrel", -12.4f, 0.0f, -14.2f, -30.0f);
@@ -583,9 +567,9 @@ int main() {
         Prop("SM_Lamp_Construction_001",  15.6f, 0.0f,  14.8f, -140.0f);
     }
 
-    // Spawns: six per team over its two corner pockets, facing the middle.
-    // Forward is (sin yaw, 0, cos yaw), so the yaw toward the origin is
-    // atan2(-x, -z).
+    // Spawns: six per team, spread over that team's two corner pockets and
+    // facing the middle. Forward is (sin yaw, 0, cos yaw), so the yaw toward the
+    // origin is atan2(-x, -z).
     {
         const float kOffsets[3][2] = { { 14.80f, 13.20f },
                                        { 11.50f, 13.40f },
@@ -605,7 +589,7 @@ int main() {
         }
     }
 
-    // Lighting: cold and overcast, like the reference.
+    // Lighting and environment: cold and overcast, like the reference.
     {
         mapio::MapLight sun{};
         sun.type = mapio::LIGHT_DIRECTIONAL;

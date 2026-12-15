@@ -1,12 +1,6 @@
-//=============================================================================
-// fbx_anim_info.cpp - standalone diagnostic tool.
-// NOT in the vcxproj. Follows the Game/tests/ standalone convention:
-//   For each FBX path given on the command line, prints every animation the
-//   file contains: index, name, duration in ticks, ticks-per-second, and the
-//   derived duration in seconds. This exists so animation lengths (e.g. for
-//   matching an audio cue to a weapon animation) can be re-measured on demand
-//   instead of by hand, the way the reload durations (now WeaponConfig in Shared/sim_config.h)
-//   were originally derived.
+// Standalone diagnostic tool (not in the vcxproj): for each FBX path given,
+// prints every animation's index, name, duration in ticks, ticks-per-second and
+// duration in seconds, e.g. to re-measure reload lengths for WeaponConfig.
 //
 // Build (from repo root, inside a vcvars64 PowerShell, not Git Bash):
 //   cl /nologo /std:c++17 /EHsc /W4 /I ThirdParty\assimp\include ^
@@ -16,7 +10,7 @@
 // Run with assimp-vc143-mt.dll (repo root) next to the exe or on PATH:
 //   .\fbx_anim_info.exe resource\model\red_arm003.fbx resource\model\blue_arm003.fbx
 //
-// Import flags are 0: only animation metadata is needed, so no post-processing.
+// Import flags are 0: only animation metadata is needed, no post-processing.
 #include <assimp/cimport.h>
 #include <assimp/scene.h>
 #include <cstdio>
@@ -56,8 +50,8 @@ namespace
             }
             else
             {
-                // Some exporters write 0 or omit ticks per second. Report it
-                // rather than guess a rate.
+                // Some exporters emit 0 ticks-per-second; report it rather than
+                // guess a fallback rate that would silently be wrong.
                 std::printf("N/A (ticks_per_second is zero/absent, cannot compute)\n");
             }
         }

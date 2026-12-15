@@ -1,11 +1,6 @@
 #pragma once
-//=============================================================================
-// mock_network.h
-//
-// Offline play: INetwork over net::MockHost, which runs the shared GameServer
-// in-process with scripted bots. The local player is slot 0. The main loop
-// calls Update(dt) where the ENet build calls PollEvents.
-//=============================================================================
+// Offline play: INetwork over net::MockHost (the shared GameServer in-process
+// with scripted bots). The main loop calls Update(dt) where ENet calls PollEvents.
 
 #include "i_network.h"
 #include "mock_host.h"

@@ -85,7 +85,7 @@ void PlayerCamFps_Finalize()
 	g_DebugText = nullptr;
 }
 
-void PlayerCamFps_Update([[maybe_unused]] double elapsed_time, const DirectX::XMFLOAT3& position)
+void PlayerCamFps_ApplyMouseLook()
 {
 	int dx = MSLogger_GetX();
 	int dy = MSLogger_GetY();
@@ -105,7 +105,10 @@ void PlayerCamFps_Update([[maybe_unused]] double elapsed_time, const DirectX::XM
 	// Clamp pitch to avoid flipping
 	constexpr float PITCH_LIMIT = XM_PIDIV2 - 0.01f;
 	g_cameraPitch = std::max(-PITCH_LIMIT, std::min(g_cameraPitch, PITCH_LIMIT));
+}
 
+void PlayerCamFps_Update([[maybe_unused]] double elapsed_time, const DirectX::XMFLOAT3& position)
+{
 	// The RENDERED angles include the punch; the raw aim angles stay untouched
 	// for input and the command. The rendered view is the aim line the server casts.
 	const float renderedYaw   = g_cameraYaw + g_punchYaw;
@@ -245,7 +248,7 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 	   << "   TickDelta: " << g_NetDebugInfo.tickDelta << " (expect 1)"
 	   << "   Tick: " << g_NetDebugInfo.lastServerTick << "\n";
 
-	// ---- Input clock (C5/C7) ----
+	// Input clock
 	ss << "Lead: " << std::fixed << std::setprecision(2) << g_NetDebugInfo.inputLead
 	   << " (target " << g_NetDebugInfo.targetLead << ")"
 	   << "   Underruns: " << g_NetDebugInfo.underruns
@@ -256,7 +259,7 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 	   << "   LastError: " << std::setprecision(3) << g_NetDebugInfo.lastCorrectionError << "m"
 	   << "   ClientTick: " << Game_GetClientTick() << "\n";
 
-	// ---- Remote render clock / lag compensation (C8) ----
+	// Remote render clock / lag compensation
 	if (g_NetDebugInfo.hasData)
 	{
 		// The render tick is also the view tick every command reports, so this
@@ -272,7 +275,6 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 		ss << "Interp: no data\n";
 	}
 
-	// ---- Player ----
 	ss << "\n=== Player ===\n";
 	ss << "Team: " << (pf.GetTeam() == PlayerTeam::RED ? "RED" : "BLUE")
 	   << "   Health: " << (int)pf.GetHealth() << "/" << (int)MatchConfig::MAX_HEALTH << (pf.IsDead() ? " [DEAD]" : "")
@@ -303,9 +305,7 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 	{
 		if (!g_RemotePlayerActive[rpi] || !g_RemotePlayers[rpi].IsActive()) continue;
 		RemotePlayer& rp = g_RemotePlayers[rpi];
-		// SyncMode is padded so the columns after it line up (INIT / INTERP /
-		// EXTRAP / NODATA). behind = how far the render tick trails this
-		// player's newest stored tick.
+		// behind = how far the render tick trails this player's newest stored tick.
 		ss << "[" << rpi << "] "
 		   << (rp.GetTeam() == PlayerTeam::RED ? "RED " : "BLU ")
 		   << std::left << std::setw(6) << rp.GetSyncMode() << std::right

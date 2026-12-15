@@ -60,7 +60,7 @@ void PlayerStateMachine::BuildTables()
 	//                                                progress  nextState            requireNotBlending
 	m_AutoTransitions[WeaponState::ADS_IN]       = { 0.3f,     WeaponState::ADS,     false };
 	m_AutoTransitions[WeaponState::ADS_OUT]      = { 0.3f,     WeaponState::HIP,     false };
-	// RELOADING* exit on a timer in Update instead.
+	// RELOADING* and INSPECTING exit via the predicted sim flags (PlayerFps).
 	m_AutoTransitions[WeaponState::TAKING_OUT]             = { 0.8f, WeaponState::HIP, false };
 	m_AutoTransitions[WeaponState::HIP_FIRING]   = { 0.70f,    WeaponState::HIP,     true  };
 }
@@ -94,9 +94,6 @@ WeaponState PlayerStateMachine::GetWeaponState() const
 
 void PlayerStateMachine::Update(double elapsed_time, Animator* animator)
 {
-	// ----------------------------------------------------------------
-	// 1. Auto-transitions: check if a one-shot animation is done
-	// ----------------------------------------------------------------
 	auto transIt = m_AutoTransitions.find(m_WeaponState);
 	if (transIt != m_AutoTransitions.end())
 	{

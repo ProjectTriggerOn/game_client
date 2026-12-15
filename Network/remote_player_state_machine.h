@@ -5,9 +5,6 @@
 #include <string>
 #include "animator.h"
 
-//-----------------------------------------------------------------------------
-// RemoteMoveState - Movement state derived from server data
-//-----------------------------------------------------------------------------
 enum class RemoteMoveState
 {
     IDLE,
@@ -44,7 +41,6 @@ public:
     RemotePlayerStateMachine();
     ~RemotePlayerStateMachine() = default;
 
-    // Animation indices
     static constexpr int ANI_POSE_REF = 0;
     static constexpr int ANI_REFERENCE = 1;
     static constexpr int ANI_FIRE = 2;
@@ -76,15 +72,10 @@ public:
     static constexpr int ANI_WALK_STRAFE_LEFT = 24;
     static constexpr int ANI_WALK_STRAFE_RIGHT = 25;
 
-    //-------------------------------------------------------------------------
-    // State Setters (called when server state received)
-    //-------------------------------------------------------------------------
+    // Called when a server state is received.
     void SetPlayerState(RemoteMoveState state);
     void SetWeaponState(RemoteWeaponState state);
     
-    //-------------------------------------------------------------------------
-    // State Getters
-    //-------------------------------------------------------------------------
     RemoteMoveState GetPlayerState() const { return m_PlayerState; }
     RemoteWeaponState GetWeaponState() const { return m_WeaponState; }
     RemoteMoveDirection GetMoveDirection() const { return m_MoveDirection; }
@@ -93,7 +84,6 @@ public:
     
     void Update(double elapsed_time, Animator* animator);
     
-    // Debug readout
     std::string GetPlayerStateString() const;
     std::string GetWeaponStateString() const;
     std::string GetMoveDirectionString() const;

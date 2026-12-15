@@ -39,13 +39,13 @@ int main() {
         }
     }
 
-    // Spawns: midpoints of the server's spawn strips.
+    // Spawns: the server's strip midpoints.
     d.spawns.push_back(MapSpawn{ 0.0f, 0.0f, -7.5f, 0.0f,       TEAM_RED,  {0,0,0} });
     d.spawns.push_back(MapSpawn{ 0.0f, 0.0f,  7.5f, 3.14159f,   TEAM_BLUE, {0,0,0} });
 
     std::strncpy(d.env.skyAsset, "resource/model/sky.fbx", sizeof(d.env.skyAsset) - 1);
-    // 0.5 matches the ambient Game_Draw used before maps carried their own;
-    // lower values make this map visibly darker.
+    // 0.5 keeps the scene at its intended brightness; lower values make the
+    // whole default map visibly darker.
     d.env.ambient[0] = d.env.ambient[1] = d.env.ambient[2] = 0.5f;
 
     if (!Write("resource/maps/default.map", d)) {

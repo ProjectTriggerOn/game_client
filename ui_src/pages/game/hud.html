@@ -1,6 +1,5 @@
-<!-- The crosshair is drawn natively, not here. -->
+<!-- Bare markup injected into #page-hud. The crosshair is drawn natively. -->
 
-<!-- Damage vignette: full-screen red edge flash on hit; CSS owns the fade. -->
 <div id="damage-vignette"></div>
 
 <div class="hud-bottom-left">
@@ -8,7 +7,7 @@
     <div class="hud-hp-bar">
         <div class="hud-hp-fill"></div>
     </div>
-    <!-- Placeholders until the first C++ push; if they stay "--", no push arrived. -->
+    <!-- "--" until the first C++ push; still "--" means pushes aren't arriving -->
     <div class="hud-hp-text">-- / --</div>
 </div>
 
@@ -27,22 +26,17 @@
     <div class="hud-match-timer">--:--</div>
 </div>
 
-<!-- Pre-match phase banner: "waiting for players", then the 3-2-1 countdown.
-     Driven by window.onMatchPhaseChanged; hidden while the match is live. -->
 <div class="hud-phase hidden">
     <div class="hud-phase-label"></div>
     <div class="hud-phase-count"></div>
 </div>
 
-<!-- Connection error: why the server refused or dropped us (version
-     mismatch, server full, shutdown). Driven by window.onConnectionError. -->
 <div class="hud-conn-error hidden"></div>
 
-<!-- Kill feed: transient rows prepended by onKillFeed, auto-removed after a few s -->
 <div class="hud-killfeed"></div>
 
-<!-- Scoreboard overlay (Tab-hold). Has its own .hidden toggle, separate from
-     the router's .page.hidden, so it never fights UIPolicy over the page. -->
+<!-- Own .hidden toggle, separate from the router's .page.hidden, so it never
+     fights UIPolicy's page ownership. -->
 <div class="hud-scoreboard hidden">
     <div class="sb-col sb-red">
         <div class="sb-head">RED</div>

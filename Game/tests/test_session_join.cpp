@@ -1,11 +1,6 @@
-//=============================================================================
-// test_session_join.cpp
-//
-// The client's side of the protocol v2 connect/join split, against a real
-// game_server. A TriggerOn process opens its ENet host once and keeps it for
-// its whole life, but the person at the keyboard is on the title screen for
-// most of that time. Opening the host must therefore say nothing to the server
-// about whether anyone is playing:
+// The client's side of the connect/join split, against a real game_server. The
+// ENet host lives for the whole process, so opening it must say nothing to the
+// server about whether anyone is playing:
 //
 //   Initialize()        create the host. No peer, no server contact.
 //   BeginJoinSession()  connect (ENet connect data = PROTOCOL_VERSION), verify
@@ -13,8 +8,7 @@
 //                       answers with a snapshot.
 //   LeaveSession()      drop out of the room again (title screen, match over).
 //
-// Needs a real game_server to talk to - this is the half of the protocol the
-// server suite cannot check by itself.
+// Needs a real game_server: the server suite cannot check this half by itself.
 //
 //   game_server --port=7905 --map=yard.map        (on the server host)
 //
@@ -30,7 +24,6 @@
 // --version N (N != PROTOCOL_VERSION) runs only the handshake check: a raw ENet
 // connect carrying N must be refused with DISCONNECT(VERSION_MISMATCH) within
 // 2 s. The full run uses ENetClientNetwork, which always sends PROTOCOL_VERSION.
-//=============================================================================
 
 #include <WinSock2.h>
 #include <enet/enet.h>
@@ -88,10 +81,8 @@ static size_t DrainSnapshots(ENetClientNetwork& net)
     return n;
 }
 
-//-----------------------------------------------------------------------------
 // Raw ENet connect carrying `version` as the connect data. Returns true if the
 // server disconnects us with VERSION_MISMATCH within `seconds`.
-//-----------------------------------------------------------------------------
 static bool RefusedForVersion(const std::string& host, uint16_t port, uint32_t version,
                               double seconds, uint32_t& outReason, double& outSecs)
 {
@@ -130,7 +121,6 @@ static bool RefusedForVersion(const std::string& host, uint16_t port, uint32_t v
     return refused;
 }
 
-//=============================================================================
 int main(int argc, char** argv)
 {
     std::string host = "127.0.0.1";
@@ -147,7 +137,6 @@ int main(int argc, char** argv)
 
     SystemTimer_Initialize();
 
-    //-------------------------------------------------------------------------
     if (version != PROTOCOL_VERSION)
     {
         std::printf("=== test_session_join --version %u (server %s:%u, client protocol v%u) ===\n",
@@ -169,7 +158,6 @@ int main(int argc, char** argv)
     ENetClientNetwork net;
     net.SetServerAddress(host.c_str(), port);
 
-    //-------------------------------------------------------------------------
     std::printf("\n-- [1/6] Initialize() opens no session\n");
     // Booting the process must not put anyone in a match.
     const auto tBoot = Clock::now();
@@ -184,7 +172,6 @@ int main(int argc, char** argv)
     Check("still no session after a second of pumping", !net.IsConnected());
     Check("and no snapshots arrived", net.GetSnapshotQueueSize() == 0);
 
-    //-------------------------------------------------------------------------
     std::printf("\n-- [2/6] BeginJoinSession() joins the match room\n");
     net.BeginJoinSession();
     Check("the join does not block the caller", !net.IsJoinSettled());
@@ -200,7 +187,6 @@ int main(int argc, char** argv)
     Check("a snapshot was waiting the moment the join settled",
           net.GetSnapshotQueueSize() > 0);
 
-    //-------------------------------------------------------------------------
     std::printf("\n-- [3/6] a joined client receives the world at 64 Hz\n");
     DrainSnapshots(net);
     PumpFor(net, 1.0);
@@ -221,7 +207,6 @@ int main(int argc, char** argv)
     Check("every snapshot carries a non-decreasing receive time", stamped);
     std::printf("        %zu snapshots in 1.0s\n", perSecond);
 
-    //-------------------------------------------------------------------------
     std::printf("\n-- [4/6] the server runs our InputPackets\n");
     // One command per packet (count = 1), stamped two ticks past the newest
     // snapshot so it arrives ahead of the tick it is for. Walking forward must
@@ -267,7 +252,6 @@ int main(int argc, char** argv)
               last.inputLead > -1.0f && last.inputLead < 4.0f);
     }
 
-    //-------------------------------------------------------------------------
     std::printf("\n-- [5/6] the snapshot queue is bounded\n");
     // Nothing drains while the client is not in the game scene; the queue must
     // not grow without limit, and the whole backlog must never be replayed.
@@ -296,7 +280,6 @@ int main(int argc, char** argv)
               got && !TickNewer(firstTick, lastTick));
     }
 
-    //-------------------------------------------------------------------------
     std::printf("\n-- [6/6] LeaveSession() gives the slot back\n");
     net.LeaveSession();
     PumpFor(net, 1.0);

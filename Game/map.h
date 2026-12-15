@@ -1,6 +1,6 @@
 #pragma once
-// Map system: loads the .map, draws it, and registers its colliders for
-// physics.
+// Map system: loads the .map, draws it, and exposes its colliders, lights,
+// fog and spawns.
 
 #include <DirectXMath.h>
 #include <cstdint>
@@ -14,16 +14,16 @@ void Map_Initialize();
 void Map_Finalize();
 void Map_Draw();
 
-// The loaded map's colliders for the shared sim (prediction, the mock server,
-// impact effects). Rebuilt on every load and on Map_SetLoadedData; forces the
-// lazy default-map load.
+// The loaded map's colliders (sim::CollidersFromMap) for prediction and impact
+// effects. Rebuilt on every load and on Map_SetLoadedData; forces the lazy
+// default-map load.
 const std::vector<sim::Collider>& Map_GetColliders();
 
-// The loaded map itself, for the in-process mock server.
+// The loaded map itself, for the in-process mock host.
 const mapio::MapData& Map_GetLoadedData();
 
 // Load a .map file into the module's in-memory map. If never called,
-// Map_Initialize / Map_RegisterColliders lazily load "resource/maps/default.map".
+// Map_Initialize / Map_GetColliders lazily load "resource/maps/default.map".
 // Returns false on error.
 bool Map_LoadFromFile(const char* path);
 
@@ -57,8 +57,7 @@ void Map_SetLoadedData(const mapio::MapData& d);
 
 // Authored spawn points per team (0 = RED, 1 = BLUE; mapio::TEAM_* and
 // PlayerTeam::* agree, map.cpp static_asserts it). Map_GetSpawn returns false
-// for an out-of-range index. Used by the client-side MockServer; the real
-// server reads the .map itself.
+// for an out-of-range index.
 int  Map_GetSpawnCount(uint8_t team);
 bool Map_GetSpawn(uint8_t team, int index,
                   DirectX::XMFLOAT3* outPos, float* outYaw);

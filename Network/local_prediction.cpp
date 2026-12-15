@@ -3,8 +3,8 @@
 namespace net {
 
 namespace {
-// v1's catch-up cap: a long frame steps at most this many ticks; anything
-// larger is a stall, and the snapshot that follows resyncs the clock.
+// Catch-up cap: a long frame steps at most this many ticks; anything larger
+// is a stall, and the snapshot that follows resyncs the clock.
 constexpr double MAX_FRAME_TICKS = 4.0;
 }
 
