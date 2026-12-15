@@ -421,6 +421,10 @@ void PushMatchPhase(int matchState, float seconds) {
     CallJsFn2("onMatchPhaseChanged", (double)matchState, (double)seconds);
 }
 
+void PushConnectionError(int reason) {
+    CallJsFn1("onConnectionError", (double)reason);
+}
+
 void PushKillFeed(int killerId, int victimId, int killerTeam, int victimTeam) {
     CallJsFn4("onKillFeed", (double)killerId, (double)victimId,
               (double)killerTeam, (double)victimTeam);

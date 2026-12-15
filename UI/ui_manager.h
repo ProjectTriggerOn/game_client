@@ -44,6 +44,9 @@ void PushDamageFlash();
 void PushScores(int red, int blue);
 void PushMatchTimer(float secondsRemaining);
 void PushMatchPhase(int matchState, float seconds);
+// Why the server refused or dropped us (a DisconnectReason:: value; 0 clears
+// the banner): version mismatch, server full, server shut down.
+void PushConnectionError(int reason);
 void PushKillFeed(int killerId, int victimId, int killerTeam, int victimTeam);
 void PushScoreboard(const char* json);
 void PushScoreboardVisible(bool visible);

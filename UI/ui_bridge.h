@@ -27,6 +27,9 @@ void PushMatchTimer(float secondsRemaining);
 // matchState is a MatchState:: value; seconds is that phase's clock (the
 // COUNTDOWN's 3..0, and otherwise just the match timer).
 void PushMatchPhase(int matchState, float seconds);
+// Connection-error banner -> window.onConnectionError(reason), a
+// DisconnectReason:: value (0 hides it).
+void PushConnectionError(int reason);
 void PushKillFeed(int killerId, int victimId, int killerTeam, int victimTeam);
 void PushScoreboard(const char* json);
 void PushScoreboardVisible(bool visible);

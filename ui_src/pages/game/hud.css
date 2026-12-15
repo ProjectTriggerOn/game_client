@@ -49,6 +49,14 @@
 }
 #page-hud .hud-phase-count:empty{display:none;}
 
+/* Connection error banner: same place as the phase banner, in red */
+#page-hud .hud-conn-error{
+  position:absolute;left:0;right:0;top:34%;text-align:center;
+  font-family:var(--ui-font);font-size:22px;font-weight:600;letter-spacing:4px;
+  text-transform:uppercase;color:#ff5a5a;text-shadow:0 2px 12px rgba(0,0,0,0.8);
+}
+#page-hud .hud-conn-error.hidden{display:none;}
+
 /* Kill feed: top-right */
 #page-hud .hud-killfeed{
   position:absolute;right:24px;top:72px;display:flex;flex-direction:column;gap:3px;

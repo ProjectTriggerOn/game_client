@@ -85,6 +85,11 @@ namespace{
 	AudioEventState g_AudioEventState{};
 	uint8_t         g_LastAudioEventCount = 0;  // debug readout: last derivation's event count
 
+	// Last DisconnectReason shown on the HUD banner (NONE = hidden).
+	uint32_t g_ShownDisconnectReason = DisconnectReason::NONE;
+
+	// Ambient bed loop handle. Started in Game_Initialize, stopped in
+	// Game_Finalize, so a scene exit never leaves it playing.
 	AudioHandle g_AmbientLoop{};
 
 	// Append {"id":I,"k":K,"d":D,"me":bool} rows for one team into a bounded
@@ -225,7 +230,9 @@ void Game_Initialize()
 	g_LastAudioEventCount = 0;
 	g_AudioEventState.Reset();
 	g_NetDebugInfo = NetworkDebugInfo{};
+	g_ShownDisconnectReason = DisconnectReason::NONE;
 	UI::PushScoreboardVisible(false);
+	UI::PushConnectionError(DisconnectReason::NONE);
 
 	// Not spatialised: the ambient bed is the room, not a point in it.
 	g_AmbientLoop = Audio_PlayLoop(SoundId::AmbientLoop);
@@ -353,6 +360,20 @@ void Game_Update(double elapsed_time)
 			// Safe to do mid-loop: the result payload is already built from this
 			// snapshot, and dropping the queue just ends the drain early.
 			g_pNetwork->LeaveSession();
+		}
+	}
+
+	// Refused or dropped (version mismatch, server full, shutdown): say why on
+	// the HUD. Re-pushed every frame while set, like the phase banner, so it
+	// survives the HUD page being injected after the refusal arrived;
+	// BeginJoinSession clears the reason, so a rejoin hides it.
+	{
+		const uint32_t reason = g_pNetwork ? g_pNetwork->LastDisconnectReason()
+		                                   : static_cast<uint32_t>(DisconnectReason::NONE);
+		if (reason != g_ShownDisconnectReason || reason != DisconnectReason::NONE)
+		{
+			g_ShownDisconnectReason = reason;
+			UI::PushConnectionError(static_cast<int>(reason));
 		}
 	}
 

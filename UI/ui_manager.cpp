@@ -119,6 +119,7 @@ struct PendingHud {
     bool scoresDirty = false; int red = 0, blue = 0;
     bool timerDirty  = false; float matchTime = 0.0f;
     bool phaseDirty  = false; int matchState = 0; float phaseSeconds = 0.0f;
+    bool connDirty   = false; int connReason = 0;
     bool sbVisDirty  = false; bool sbVisible = false;
     bool sbDataDirty = false; std::string sbJson;
     bool resultDirty = false; std::string resultJson;
@@ -275,6 +276,10 @@ void Render() {
         UI::Bridge::PushMatchPhase(g_pendingHud.matchState, g_pendingHud.phaseSeconds);
         g_pendingHud.phaseDirty = false;
     }
+    if (g_pendingHud.connDirty) {
+        UI::Bridge::PushConnectionError(g_pendingHud.connReason);
+        g_pendingHud.connDirty = false;
+    }
     if (g_pendingHud.sbVisDirty) {
         UI::Bridge::PushScoreboardVisible(g_pendingHud.sbVisible);
         g_pendingHud.sbVisDirty = false;
@@ -380,6 +385,10 @@ void PushMatchPhase(int matchState, float seconds) {
     g_pendingHud.matchState = matchState;
     g_pendingHud.phaseSeconds = seconds;
     g_pendingHud.phaseDirty = true;
+}
+void PushConnectionError(int reason) {
+    g_pendingHud.connReason = reason;
+    g_pendingHud.connDirty = true;
 }
 void PushKillFeed(int killerId, int victimId, int killerTeam, int victimTeam) {
     g_pendingKills.push_back({ killerId, victimId, killerTeam, victimTeam });

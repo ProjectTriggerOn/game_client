@@ -42,9 +42,11 @@
 
     // C++ → JS: UI::PushMatchPhase(matchState, seconds)
     //
-    // matchState mirrors MatchState:: in net_common.h. Only PLAYING is live; the
-    // others are frozen phases and `seconds` is that phase's clock (3..0 during
-    // COUNTDOWN). ENDED gets no banner because the result page takes over.
+    // matchState mirrors the MatchState:: values in Shared/protocol.h. Only PLAYING
+    // is live; the rest are frozen phases the server holds the world in, and
+    // `seconds` is whichever clock that phase is running (the countdown's 3..0
+    // during COUNTDOWN). ENDED is deliberately not banner-worthy — the result
+    // page takes over the screen for it.
     const MATCH_PLAYING = 0, MATCH_WAITING = 2, MATCH_COUNTDOWN = 3;
 
     window.onMatchPhaseChanged = function (matchState, seconds) {
@@ -71,6 +73,29 @@
         // The match timer shares its wire field with the countdown clock, so
         // blank it outside PLAYING rather than showing 0:03 as a match length.
         if (matchState !== MATCH_PLAYING) setText('#page-hud .hud-match-timer', '--:--');
+    };
+
+    // C++ → JS: UI::PushConnectionError(reason)
+    //
+    // reason mirrors DisconnectReason:: in Shared/protocol.h; 0 (NONE) hides
+    // the banner.
+    const CONN_ERRORS = {
+        1: 'Version mismatch \u2014 update the client',
+        2: 'Server full',
+        3: 'Server shut down',
+    };
+
+    window.onConnectionError = function (reason) {
+        const el = document.querySelector('#page-hud .hud-conn-error');
+        if (!el) return;
+        const text = CONN_ERRORS[reason];
+        if (text) {
+            el.textContent = text;
+            el.classList.remove('hidden');
+        } else {
+            el.textContent = '';
+            el.classList.add('hidden');
+        }
     };
 
     // C++ → JS: UI::PushKillFeed(killerId, victimId, killerTeam, victimTeam)
