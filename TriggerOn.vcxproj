@@ -48,7 +48,7 @@
   <PropertyGroup Label="UserMacros" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(IntDir);.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;./Audio;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);.;./Shared;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;./Audio;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/external:I./ThirdParty/ultralight/include /external:I./ThirdParty/miniaudio %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
       <PreprocessorDefinitions>_WINDOWS;EDITOR_ENABLED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -101,7 +101,7 @@ exit /b 0
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(IntDir);.;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;./Audio;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);.;./Shared;./Core;./Graphics;./Game;./Network;./UI;./ThirdParty/enet/include;./ThirdParty/assimp/include;./Audio;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/external:I./ThirdParty/ultralight/include /external:I./ThirdParty/miniaudio %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
       <PreprocessorDefinitions>_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -161,7 +161,6 @@ exit /b 0
     <ClCompile Include="Core\asset_files.cpp" />
     <ClCompile Include="Core\font.cpp" />
     <ClCompile Include="Game\collision.cpp" />
-    <ClCompile Include="Game\collision_world.cpp" />
     <ClCompile Include="Graphics\animator.cpp" />
     <ClCompile Include="Graphics\camera.cpp" />
     <ClCompile Include="Graphics\cube.cpp" />
@@ -197,7 +196,12 @@ exit /b 0
     <ClCompile Include="Core\ms_logger.cpp" />
     <ClCompile Include="Network\enet_client_network.cpp" />
     <ClCompile Include="Network\mock_network.cpp" />
-    <ClCompile Include="Network\mock_server.cpp" />
+    <ClCompile Include="Network\local_prediction.cpp" />
+    <ClCompile Include="Network\remote_timeline.cpp" />
+    <ClCompile Include="Network\local_transport.cpp" />
+    <ClCompile Include="Network\mock_bots.cpp" />
+    <ClCompile Include="Network\mock_host.cpp" />
+    <ClCompile Include="Shared\server\game_server.cpp" />
     <ClCompile Include="Game\player_cam_fps.cpp" />
     <ClCompile Include="Game\player_cam_tps.cpp" />
     <ClCompile Include="Game\player_fps.cpp" />
@@ -253,7 +257,6 @@ exit /b 0
     <ClInclude Include="Graphics\model_asset_io.h" />
     <ClInclude Include="Core\font.h" />
     <ClInclude Include="Game\collision.h" />
-    <ClInclude Include="Game\collision_world.h" />
     <ClInclude Include="Graphics\animator.h" />
     <ClInclude Include="Graphics\camera.h" />
     <ClInclude Include="Graphics\cube.h" />
@@ -290,9 +293,13 @@ exit /b 0
     <ClInclude Include="Network\enet_client_network.h" />
     <ClInclude Include="Network\i_network.h" />
     <ClInclude Include="Network\mock_network.h" />
-    <ClInclude Include="Network\mock_server.h" />
-    <ClInclude Include="Network\net_common.h" />
-    <ClInclude Include="Network\net_packet.h" />
+    <ClInclude Include="Network\command_builder.h" />
+    <ClInclude Include="Network\local_prediction.h" />
+    <ClInclude Include="Network\remote_timeline.h" />
+    <ClInclude Include="Network\local_transport.h" />
+    <ClInclude Include="Network\mock_bots.h" />
+    <ClInclude Include="Network\mock_host.h" />
+    <ClInclude Include="Network\net_client_types.h" />
     <ClInclude Include="Game\player_cam_fps.h" />
     <ClInclude Include="Game\player_cam_tps.h" />
     <ClInclude Include="Game\player_fps.h" />

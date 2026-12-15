@@ -1,7 +1,6 @@
 #include "game.h"
 
 #include "scene.h"
-#include "collision_world.h"
 #include "cube.h"
 #include "map.h"
 #include "shader.h"
@@ -22,9 +21,10 @@
 #include "crosshair_gap.h"
 #include "i_network.h"
 #include "impact_fx.h"
-#include "mock_server.h"
 #include "remote_player.h"
-#include "input_producer.h"
+#include "interp_clock.h"
+#include "net_client_types.h"
+#include "system_timer.h"
 #include "sky_dome.h"
 #include "sprite.h"
 #include "texture.h"
@@ -61,48 +61,35 @@ namespace{
 	PlayerFps* g_PlayerFps;
 	GameState g_GameState;
 	
-	// Correction state for debug display
-	const char* g_CorrectionMode = "NONE";
-	float g_CorrectionError = 0.0f;
+	// Remote-player render clock (C8): one render tick per frame, shared by
+	// every RemotePlayer and reported to the server as the view tick.
+	sim::InterpClock g_InterpClock;
+	bool   g_HasRenderTick = false;
+	double g_RenderTick = 0.0;
 
-	CollisionWorld g_CollisionWorld;
-
-	// Client clock driving remote-player interpolation. File-scope so
-	// Game_GetViewTick() can map the interp-delayed render time back into
-	// server-tick space.
-	double g_ClientClock = 0.0;
-
-	constexpr double SERVER_TICK_RATE = 32.0;  // matches PlayerFps/GameServer TICK_RATE (private there)
-
-	// (receiveTime, serverTick) per snapshot, on the same cadence as the
-	// RemotePlayer snapshot buffers, so the interp-delayed render time can be
-	// mapped to a fractional server tick.
-	struct TickTimeEntry
-	{
-		double receiveTime;
-		uint32_t serverTick;
-	};
-	std::vector<TickTimeEntry> g_TickTimeBuffer;
-	constexpr size_t TICK_TIME_BUFFER_MAX = 32;
-
-	// Scoring: newest snapshot, kill-feed dedup, scoreboard toggle.
+	// ========================================================================
+	// Snapshot gate + scoring
+	//
+	// g_LastSnapshot is the newest ACCEPTED snapshot (the gate: a snapshot is
+	// accepted only if its serverTick is newer). Older ones arrive reordered
+	// and only fill gaps in the remote timelines.
+	// ========================================================================
 	Snapshot g_LastSnapshot{};
 	bool     g_HasSnapshot = false;
 	uint32_t g_LastShownKillSeq = 0;   // highest kill seq already pushed to the feed
 	bool     g_ScoreboardShown = false;
 
-	// Newest snapshot of the frame, for audio event derivation. Derivation runs
-	// once per frame rather than per snapshot: every signal it reads is cumulative
-	// (fireCounter, latestKillSeq) or a level flag, so the newest snapshot carries
-	// the full delta, and the footstep metronome stays on the frame clock.
-	Snapshot        g_LatestSnapshot{};
+	// Audio events are derived once per frame from the newest accepted
+	// snapshot: every signal it reads is cumulative (fireCounter,
+	// latestKillSeq) or a level flag, so the newest carries the full delta.
 	AudioEventState g_AudioEventState{};
 	uint8_t         g_LastAudioEventCount = 0;  // debug readout: last derivation's event count
 
 	AudioHandle g_AmbientLoop{};
 
 	// Append {"id":I,"k":K,"d":D,"me":bool} rows for one team into a bounded
-	// buffer; returns chars written.
+	// buffer; returns chars written. Iterates the local player (under localTeam)
+	// then the clamped remotes[], splitting by team.
 	int AppendRosterTeam(const Snapshot& s, uint8_t team, char* out, int cap)
 	{
 		int n = 0;
@@ -115,15 +102,13 @@ namespace{
 				(id == s.localPlayerId) ? "true" : "false");
 			first = false;
 		};
-		if (s.localPlayerTeam == team)
-			emit(s.localPlayerId, s.localPlayer.kills, s.localPlayer.deaths);
-		const uint8_t rc = (s.remotePlayerCount < (MAX_PLAYERS - 1))
-			? s.remotePlayerCount : static_cast<uint8_t>(MAX_PLAYERS - 1);
+		if (s.localTeam == team)
+			emit(s.localPlayerId, s.localKills, s.localDeaths);
+		const uint8_t rc = (s.remoteCount < (MAX_PLAYERS - 1))
+			? s.remoteCount : static_cast<uint8_t>(MAX_PLAYERS - 1);
 		for (uint8_t i = 0; i < rc; ++i)
-			if (s.remotePlayers[i].teamId == team)
-				emit(s.remotePlayers[i].playerId,
-					s.remotePlayers[i].state.kills,
-					s.remotePlayers[i].state.deaths);
+			if (s.remotes[i].team == team)
+				emit(s.remotes[i].playerId, s.remotes[i].kills, s.remotes[i].deaths);
 		return n;
 	}
 
@@ -145,6 +130,52 @@ namespace{
 		int len = static_cast<int>(strlen(out));
 		snprintf(out + len, cap - len, "}");
 	}
+
+	uint8_t ClampedRemoteCount(const Snapshot& s)
+	{
+		// A corrupted count must not read past remotes[].
+		return (s.remoteCount < (MAX_PLAYERS - 1))
+			? s.remoteCount : static_cast<uint8_t>(MAX_PLAYERS - 1);
+	}
+
+	// A reordered (older) snapshot only fills gaps in the timelines of players
+	// who are currently in the match; it never changes who is.
+	void PushRemotesOnly(const Snapshot& s)
+	{
+		const uint8_t rc = ClampedRemoteCount(s);
+		for (uint8_t i = 0; i < rc; ++i)
+		{
+			const uint8_t rid = s.remotes[i].playerId;
+			if (rid < MAX_PLAYERS && g_RemotePlayerActive[rid])
+				g_RemotePlayers[rid].PushState(s.serverTick, s.remotes[i]);
+		}
+	}
+
+	// An accepted snapshot also defines the active set: present = active,
+	// absent = left (its timeline is cleared on deactivation).
+	void PushRemotesAndActiveSet(const Snapshot& s)
+	{
+		const uint8_t rc = ClampedRemoteCount(s);
+		bool seen[MAX_PLAYERS] = {};
+		for (uint8_t i = 0; i < rc; ++i)
+		{
+			const uint8_t rid = s.remotes[i].playerId;
+			if (rid >= MAX_PLAYERS) continue;
+			seen[rid] = true;
+			g_RemotePlayerActive[rid] = true;
+			g_RemotePlayers[rid].SetActive(true);
+			g_RemotePlayers[rid].SetTeam(s.remotes[i].team);
+			g_RemotePlayers[rid].PushState(s.serverTick, s.remotes[i]);
+		}
+		for (int i = 0; i < MAX_PLAYERS; i++)
+		{
+			if (g_RemotePlayerActive[i] && !seen[i])
+			{
+				g_RemotePlayerActive[i] = false;
+				g_RemotePlayers[i].SetActive(false);
+			}
+		}
+	}
 }
 
 NetworkDebugInfo g_NetDebugInfo;
@@ -158,11 +189,10 @@ void Game_Initialize()
 	Font_Initialize();
 	Widget_Initialize();
 	Map_Initialize();
-	Map_RegisterColliders(g_CollisionWorld);
 
 	SkyDome_Initialize(Map_GetSkyAsset());
 	g_PlayerFps = new PlayerFps();
-	g_PlayerFps->Initialize({ -7.0f, 0.0f, -7.0f }, { 0.0f, 0.0f, 1.0f }, &g_CollisionWorld);
+	g_PlayerFps->Initialize();
 
 	ImpactFx_Initialize();
 
@@ -173,21 +203,28 @@ void Game_Initialize()
 	// Mouse mode is owned by MousePolicy_Apply - no direct calls here
 	Fade_Initialize();
 
-	// Mock mode: re-arm the authoritative session so each game-scene entry starts
-	// a fresh match instead of resuming the previous round's frozen state. ENet
-	// modes own the match server-side (g_pMockServer is null). On the first boot
-	// into the game scene the mock server does not exist yet; main() creates it
-	// right after.
-	extern MockServer* g_pMockServer;
-	if (g_pMockServer) g_pMockServer->ResetSession();
-
-	// A new match starts clean: scoreboard hidden, kill-feed dedup and audio
-	// derivation reset, so nothing carries over from the previous match.
+	// Every game-scene entry is a new session: PLAY and NEXT MATCH call
+	// BeginJoinSession and then (re)load this scene behind the curtain. The
+	// server may restart its tick numbering, so every tick-keyed tracker starts
+	// over: the snapshot gate, the interp clock, every remote timeline, the
+	// kill-feed seq and the audio derivation. PlayerFps was just new'd, so its
+	// prediction is fresh too. Hidden scoreboard, zeroed debug readout.
 	g_HasSnapshot = false;
+	g_LastSnapshot = Snapshot{};
+	g_InterpClock.Reset();
+	g_HasRenderTick = false;
+	g_RenderTick = 0.0;
+	for (int i = 0; i < MAX_PLAYERS; i++)
+	{
+		g_RemotePlayers[i].ResetTimeline();
+		g_RemotePlayers[i].SetActive(false);
+		g_RemotePlayerActive[i] = false;
+	}
 	g_LastShownKillSeq = 0;
 	g_ScoreboardShown = false;
 	g_LastAudioEventCount = 0;
 	g_AudioEventState.Reset();
+	g_NetDebugInfo = NetworkDebugInfo{};
 	UI::PushScoreboardVisible(false);
 
 	// Not spatialised: the ambient bed is the room, not a point in it.
@@ -203,18 +240,6 @@ bool Game_WantsUICursor()
 bool Game_IsGameplayActive()
 {
 	return g_GameState == PLAY;
-}
-
-bool Game_IsMatchFrozen()
-{
-	// Mirrors the server's world freeze: COUNTDOWN pins everyone at their spawn
-	// and ENDED holds the final positions, so local prediction has to freeze too
-	// or it would walk the player around and snap back on every correction.
-	// WAITING is a warm-up the server simulates normally, so it is not frozen.
-	// The mock network never leaves PLAYING.
-	return g_HasSnapshot &&
-	       (g_LastSnapshot.matchState == MatchState::COUNTDOWN ||
-	        g_LastSnapshot.matchState == MatchState::ENDED);
 }
 
 void Game_Update(double elapsed_time)
@@ -234,12 +259,13 @@ void Game_Update(double elapsed_time)
 		}
 	}
 
-	// Pause/settings freeze the local player only. The network must keep
-	// draining or the snapshot stream backs up, and remote players keep
-	// interpolating: an MP pause is a menu overlay, not a world freeze.
-	// PlayerFps::Update reads input directly, so it and the camera run only while
-	// playing and not behind a masked transition's curtain (matching the
-	// InputProducer gate).
+	// Pause / settings is a menu overlay, not a world freeze. Nothing here
+	// early-returns: the network is drained every frame (or the snapshot stream
+	// backs up), remote players keep interpolating, and the local prediction
+	// keeps stepping and sending one command per tick - the sampler gives
+	// neutral input while gameplay is inactive, so the server keeps the player
+	// still instead of underrunning. Only the camera and the debug toggles
+	// need gameplay to be active.
 	const bool gameplayActive = (g_GameState == PLAY) && !SceneTransition_IsActive();
 
 	if (gameplayActive)
@@ -248,103 +274,50 @@ void Game_Update(double elapsed_time)
 #if defined(_DEBUG)
 		if (KeyLogger_IsTrigger(KK_C))  isDebugCam = !isDebugCam;
 #endif
-
-		g_PlayerFps->Update(elapsed_time);
-
-		// Push live HUD data to the UI (C++ → JS).
-		UI::PushHealth(g_PlayerFps->GetHealth(), 200);
-		UI::PushAmmo(g_PlayerFps->GetAmmo(), g_PlayerFps->GetAmmoReserve());
-
-		// Raycasts an impact for each new round on the local fire counter.
-		ImpactFx_Update(elapsed_time);
 	}
 
-	// Local player uses client-side prediction, not interpolation; corrections go
-	// through PlayerFps's render offset.
+	// ========================================================================
+	// Snapshot pipeline (C4): drain everything that arrived this frame.
+	//
+	// Older than the last accepted: fill remote timeline gaps, nothing else.
+	// Newer: accept it - remotes and the active set, per-tick effects (the
+	// hitmarker latch, the damage flash, the kill feed), HUD, match end,
+	// metrics. Local prediction and the interp clock then run ONCE with the
+	// newest accepted snapshot.
+	// ========================================================================
 	extern INetwork* g_pNetwork;
-	extern RemotePlayer g_RemotePlayers[];
-	extern bool g_RemotePlayerActive[];
-	extern InputProducer* g_pInputProducer;
-
-	// Advances every frame; drives remote-player interpolation.
-	g_ClientClock += elapsed_time;
 
 	Snapshot snap;
-	while (g_pNetwork && g_pNetwork->ReceiveSnapshot(snap))
+	double   recvTime = 0.0;
+	bool     acceptedAny = false;
+	double   newestRecvTime = 0.0;
+	while (g_pNetwork && g_pNetwork->ReceiveSnapshot(snap, recvTime))
 	{
-		// Local reconciliation is frozen while paused; snapshots are still drained
-		// for remote players.
-		if (gameplayActive)
+		if (g_HasSnapshot && !TickNewer(snap.serverTick, g_LastSnapshot.serverTick))
 		{
-			g_PlayerFps->ApplyServerCorrection(snap.localPlayer);
-			g_PlayerFps->ApplyLastShot(snap);
-			g_PlayerFps->SetTeam(snap.localPlayerTeam);
-
-			// Feed server state to InputProducer (for jump-pending logic)
-			if (g_pInputProducer)
-			{
-				g_pInputProducer->SetLastServerState(snap.localPlayer);
-			}
+			PushRemotesOnly(snap);
+			continue;
 		}
 
-		// Clamp the count to the array bound: a corrupted snapshot could otherwise
-		// read past the Snapshot struct.
-		const uint8_t remoteCount = (snap.remotePlayerCount < (MAX_PLAYERS - 1))
-			? snap.remotePlayerCount
-			: static_cast<uint8_t>(MAX_PLAYERS - 1);
-		bool seenThisSnap[MAX_PLAYERS] = {};
-		for (uint8_t i = 0; i < remoteCount; i++)
-		{
-			uint8_t rid = snap.remotePlayers[i].playerId;
-			if (rid < MAX_PLAYERS)
-			{
-				seenThisSnap[rid] = true;
-				g_RemotePlayerActive[rid] = true;
-				g_RemotePlayers[rid].SetActive(true);
-				g_RemotePlayers[rid].SetTeam(snap.remotePlayers[i].teamId);
-				g_RemotePlayers[rid].PushSnapshot(snap.remotePlayers[i].state, g_ClientClock);
-			}
-		}
-		// Deactivate players absent from this snapshot (disconnected)
-		for (int i = 0; i < MAX_PLAYERS; i++)
-		{
-			if (g_RemotePlayerActive[i] && !seenThisSnap[i])
-			{
-				g_RemotePlayerActive[i] = false;
-				g_RemotePlayers[i].SetActive(false);
-			}
-		}
-
-		// Cache for debug display
-		g_NetDebugInfo.tickDelta = snap.tickId - g_NetDebugInfo.prevServerTick;
-		g_NetDebugInfo.prevServerTick = snap.tickId;
-		g_NetDebugInfo.lastServerTick = snap.tickId;
-		g_NetDebugInfo.lastServerTime = snap.serverTime;
-		g_NetDebugInfo.lastServerState = snap.localPlayer;
+		g_NetDebugInfo.tickDelta = g_HasSnapshot ? snap.serverTick - g_LastSnapshot.serverTick : 0;
+		g_NetDebugInfo.lastServerTick = snap.serverTick;
 		g_NetDebugInfo.hasData = true;
 		g_NetDebugInfo.snapshotsThisSecond++;
 
-		// Record (receiveTime, serverTick) for lag-comp view-tick computation.
-		// A backward tick means the server restarted, so the mapping is stale.
-		if (!g_TickTimeBuffer.empty() && snap.tickId < g_TickTimeBuffer.back().serverTick)
-		{
-			g_TickTimeBuffer.clear();
-		}
-		g_TickTimeBuffer.push_back({ g_ClientClock, snap.tickId });
-		if (g_TickTimeBuffer.size() > TICK_TIME_BUFFER_MAX)
-		{
-			g_TickTimeBuffer.erase(g_TickTimeBuffer.begin());
-		}
-
-		// --- Scoring ---------------------------------------------------------
 		g_LastSnapshot = snap;
 		g_HasSnapshot = true;
+		acceptedAny = true;
+		newestRecvTime = recvTime;
+
+		PushRemotesAndActiveSet(snap);
+		g_PlayerFps->ApplyLastShot(snap);
+		g_PlayerFps->ApplyHitBy(snap);
 
 		// Live HUD: team scores + match timer (dirty-flag dedups to 1 call/frame)
 		UI::PushScores(snap.redScore, snap.blueScore);
 		UI::PushMatchTimer(snap.matchTimeRemaining);
 		// Pre-match phase banner. matchTimeRemaining doubles as the COUNTDOWN
-		// clock (see MatchState in net_common.h), so the same value drives both
+		// clock (see MatchState in protocol.h), so the same value drives both
 		// the timer and the 3-2-1 - the phase is what tells them apart.
 		UI::PushMatchPhase(snap.matchState, snap.matchTimeRemaining);
 
@@ -371,20 +344,48 @@ void Game_Update(double elapsed_time)
 			UI::PushMatchResult(rjson);
 			g_GameState = RESULT;
 
-			// Leave the match room now the round is over. Sitting on the result screen
-			// must not hold a slot, or one player pressing NEXT MATCH would reach
-			// MIN_PLAYERS alone and pull everyone still reading the scoreboard into the
-			// next round; NEXT MATCH is what rejoins. Safe mid-loop: the result payload
-			// is already built, and dropping the queue just ends the drain early. The
-			// mock network no-ops.
+			// Leave the server's match room now that the round is over. Sitting
+			// on the result screen must NOT count as occupying a slot: if it
+			// did, one player pressing NEXT MATCH would reach MIN_PLAYERS on
+			// their own and yank everyone still reading the scoreboard into the
+			// next round. NEXT MATCH is what rejoins.
+			//
+			// Safe to do mid-loop: the result payload is already built from this
+			// snapshot, and dropping the queue just ends the drain early.
 			g_pNetwork->LeaveSession();
 		}
-
-		// Audio derivation runs once per frame after this loop, on the newest snapshot.
-		g_LatestSnapshot = snap;
 	}
 
-	// Tab scoreboard: an overlay within the hud page (Display level, no cursor
+	const double rttSeconds = g_pNetwork ? g_pNetwork->GetRTT() / 1000.0 : 0.0;
+	if (acceptedAny)
+	{
+		g_InterpClock.OnSnapshot(g_LastSnapshot.serverTick, newestRecvTime);
+		g_PlayerFps->OnSnapshot(g_LastSnapshot, rttSeconds);
+		g_NetDebugInfo.inputLead = g_LastSnapshot.inputLead;
+		g_NetDebugInfo.underruns = g_LastSnapshot.underruns;
+	}
+
+	// One render tick per frame for every remote player and for the view tick
+	// the local commands carry (Game_GetViewTick), so the server rewinds to
+	// exactly what was drawn.
+	if (g_HasSnapshot)
+	{
+		g_HasRenderTick = g_InterpClock.Advance(SystemTimer_GetTime(),
+		                                        g_LastSnapshot.serverTick, g_RenderTick);
+	}
+
+	// Local player: sample, latch, predict every due tick, send.
+	g_PlayerFps->Update(elapsed_time);
+	ImpactFx_Update(elapsed_time);
+
+	if (gameplayActive)
+	{
+		// Push live HUD data to the UI (C++ -> JS).
+		UI::PushHealth(g_PlayerFps->GetHealth(), MatchConfig::MAX_HEALTH);
+		UI::PushAmmo(g_PlayerFps->GetAmmo(), g_PlayerFps->GetAmmoReserve());
+	}
+
+	// Tab scoreboard: an overlay WITHIN the hud page (Display level - no cursor
 	// unlock). Driven by held key state; refresh live K/D while held.
 	const bool wantScoreboard = gameplayActive && KeyLogger_IsPressed(KK_TAB);
 	if (wantScoreboard != g_ScoreboardShown)
@@ -399,38 +400,50 @@ void Game_Update(double elapsed_time)
 		UI::PushScoreboard(sjson);
 	}
 
-	// Update snapshot receive rate (once per second)
-	g_NetDebugInfo.snapshotRateTimer += elapsed_time;
-	if (g_NetDebugInfo.snapshotRateTimer >= 1.0)
+	// Debug readout
 	{
-		g_NetDebugInfo.snapshotsPerSecond = g_NetDebugInfo.snapshotsThisSecond;
-		g_NetDebugInfo.snapshotsThisSecond = 0;
-		g_NetDebugInfo.snapshotRateTimer -= 1.0;
+		const net::LocalPrediction& pred = g_PlayerFps->Prediction();
+		g_NetDebugInfo.targetLead = pred.Clock().TargetLead();
+		g_NetDebugInfo.resyncs = pred.ResyncCount();
+		g_NetDebugInfo.jumps = pred.JumpCount();
+		g_NetDebugInfo.pauses = pred.PauseCount();
+		g_NetDebugInfo.renumbers = pred.RenumberCount();
+		g_NetDebugInfo.corrections = g_PlayerFps->GetCorrectionCount();
+		g_NetDebugInfo.lastCorrectionError = g_PlayerFps->GetCorrectionError();
+		g_NetDebugInfo.interpDelayTicks = g_InterpClock.HasData() ? g_InterpClock.DelayTicks() : 0.0;
+		g_NetDebugInfo.rttMs = g_pNetwork ? g_pNetwork->GetRTT() : 0;
+		g_NetDebugInfo.snapshotRateTimer += elapsed_time;
+		if (g_NetDebugInfo.snapshotRateTimer >= 1.0)
+		{
+			g_NetDebugInfo.snapshotsPerSecond = g_NetDebugInfo.snapshotsThisSecond;
+			g_NetDebugInfo.snapshotsThisSecond = 0;
+			g_NetDebugInfo.snapshotRateTimer -= 1.0;
+		}
 	}
 
-	// Update debug info from player correction
-	g_CorrectionMode = g_PlayerFps->GetCorrectionMode();
-	g_CorrectionError = g_PlayerFps->GetCorrectionError();
+	SkyDome_SetPosition(g_PlayerFps->GetRenderPosition());
 
-	SkyDome_SetPosition(g_PlayerFps->GetPosition());
-
-	// Frozen while paused.
+	// Camera follows the local player - frozen while paused (modal mouse delta
+	// is zero anyway).
 	if (gameplayActive)
 	{
 		if (isDebugCam)
 		{
-			PlayerCamTps_Update_Maya(elapsed_time, g_PlayerFps->GetPosition());
+			PlayerCamTps_Update_Maya(elapsed_time, g_PlayerFps->GetRenderPosition());
 		}
 		else {
 			PlayerCamFps_Update(elapsed_time, g_PlayerFps->GetEyePosition());
 		}
 	}
 
-	// Update all active RemotePlayer instances (every frame for smooth interpolation)
-	for (int i = 0; i < MAX_PLAYERS; i++)
+	// Remote players render the shared render tick.
+	if (g_HasRenderTick)
 	{
-		if (g_RemotePlayerActive[i])
-			g_RemotePlayers[i].Update(elapsed_time, g_ClientClock);
+		for (int i = 0; i < MAX_PLAYERS; i++)
+		{
+			if (g_RemotePlayerActive[i])
+				g_RemotePlayers[i].Update(elapsed_time, g_RenderTick);
+		}
 	}
 
 	// Positions resolve to the remote player's render position so the sound lines
@@ -439,7 +452,7 @@ void Game_Update(double elapsed_time)
 	{
 		AudioEvent    events[32];
 		uint8_t       dropped = 0;
-		const uint8_t count = AudioEvents_Derive(g_AudioEventState, g_LatestSnapshot,
+		const uint8_t count = AudioEvents_Derive(g_AudioEventState, g_LastSnapshot,
 		                                         elapsed_time, events, 32, &dropped);
 		g_LastAudioEventCount = count;
 		// The buffer is sized for a bad frame, not an impossible one. Overflow is
@@ -564,13 +577,16 @@ void Game_Draw()
 			}
 		}
 
-		// World AABB colliders
-		for (const auto& collider : g_CollisionWorld.GetColliders())
+		// Draw all world AABB colliders
+		for (const sim::Collider& collider : Map_GetColliders())
 		{
 			XMFLOAT4 color = collider.isGround
 				? XMFLOAT4{ 0.0f, 0.5f, 1.0f, 1.0f }   // blue for ground
 				: XMFLOAT4{ 1.0f, 0.5f, 0.0f, 1.0f };   // orange for walls
-			Collision_DebugDraw(collider.aabb, color);
+			AABB box;
+			box.min = ToXM(collider.box.min);
+			box.max = ToXM(collider.box.max);
+			Collision_DebugDraw(box, color);
 		}
 
 		// Shooting ray (yellow)
@@ -748,21 +764,6 @@ GameState Game_GetState()
 	return g_GameState;
 }
 
-const char* Game_GetCorrectionMode()
-{
-	return g_CorrectionMode;
-}
-
-float Game_GetCorrectionError()
-{
-	return g_CorrectionError;
-}
-
-CollisionWorld* Game_GetCollisionWorld()
-{
-	return &g_CollisionWorld;
-}
-
 PlayerFps* Game_GetLocalPlayer()
 {
 	return g_PlayerFps;
@@ -780,49 +781,20 @@ bool Game_IsPlayerInputLocked()
 
 void Game_GetViewTick(uint32_t& outTick, float& outFrac)
 {
-	// Map the interp-delayed render time (what the player actually sees of remote
-	// players) back into server-tick space, using the same bracketing rules as
-	// RemotePlayer::Update so the reported tick matches the render.
-	outTick = 0;  // sentinel: no data, server must not rewind
+	// The frame's render tick (C8): what the player sees of remote players,
+	// so the server rewinds to exactly what was drawn. 0/0 = no data yet, the
+	// server must not rewind.
+	outTick = 0;
 	outFrac = 0.0f;
-	if (g_TickTimeBuffer.empty()) return;
+	if (!g_HasRenderTick) return;
+	const double whole = std::floor(g_RenderTick);
+	outTick = static_cast<uint32_t>(whole);
+	outFrac = static_cast<float>(g_RenderTick - whole);
+}
 
-	const double renderTime = g_ClientClock - RemotePlayer::INTERPOLATION_DELAY;
-
-	// INTERP: find consecutive pair with t0 <= renderTime < t1. Pairs with
-	// t0 >= t1 (snapshots drained in the same frame share one receiveTime) are
-	// skipped, as in RemotePlayer::Update.
-	for (size_t i = 0; i + 1 < g_TickTimeBuffer.size(); ++i)
-	{
-		const TickTimeEntry& a = g_TickTimeBuffer[i];
-		const TickTimeEntry& b = g_TickTimeBuffer[i + 1];
-		if (a.receiveTime >= b.receiveTime) continue;
-		if (a.receiveTime <= renderTime && renderTime < b.receiveTime)
-		{
-			const double alpha = (renderTime - a.receiveTime) / (b.receiveTime - a.receiveTime);
-			// Lerp in tick space: the tick gap may be >1 on drops, matching the position
-			// lerp RemotePlayer does across the same pair.
-			const double fracTick = static_cast<double>(a.serverTick)
-				+ static_cast<double>(b.serverTick - a.serverTick) * alpha;
-			outTick = static_cast<uint32_t>(fracTick);
-			outFrac = static_cast<float>(fracTick - static_cast<double>(outTick));
-			return;
-		}
-	}
-
-	// EXTRAP / SNAP: renderTime past the newest snapshot
-	const TickTimeEntry& newest = g_TickTimeBuffer.back();
-	if (renderTime >= newest.receiveTime)
-	{
-		double ahead = renderTime - newest.receiveTime;
-		// Beyond the extrapolation limit RemotePlayer snaps to the newest
-		// snapshot, so report exactly that tick.
-		if (ahead > RemotePlayer::MAX_EXTRAPOLATION_TIME) ahead = 0.0;
-		const double fracTick = static_cast<double>(newest.serverTick) + ahead * SERVER_TICK_RATE;
-		outTick = static_cast<uint32_t>(fracTick);
-		outFrac = static_cast<float>(fracTick - static_cast<double>(outTick));
-	}
-	// renderTime < oldest (WAIT mode) → outTick stays 0 (no compensation)
+double Game_GetRenderTick()
+{
+	return g_HasRenderTick ? g_RenderTick : 0.0;
 }
 
 int Game_LastAudioEventCount() { return (int)g_LastAudioEventCount; }

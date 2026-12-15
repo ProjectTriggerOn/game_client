@@ -2,8 +2,7 @@
 // INetwork over ENet: connects to a real game server.
 
 #include "i_network.h"
-#include <queue>
-#include <mutex>
+#include <deque>
 #include <string>
 
 // Forward-declared so ENet (and winsock2.h) stays out of this header.
@@ -22,29 +21,32 @@ public:
     void Initialize() override;
     void Finalize() override;
 
-    void SendInputCmd(const InputCmd& cmd) override;
-    bool ReceiveInputCmd(InputCmd& outCmd) override;      // No-op on client
-    size_t GetInputQueueSize() const override;             // Always 0 on client
+    void SendInputPacket(const InputPacket& packet) override;
+    bool ReceiveSnapshot(Snapshot& outSnapshot, double& outRecvTime) override;
 
-    void SendSnapshot(const Snapshot& snapshot) override;  // No-op on client
-    bool ReceiveSnapshot(Snapshot& outSnapshot) override;
-    size_t GetSnapshotQueueSize() const override;
-
-    uint32_t GetTotalInputsSent() const override { return m_TotalInputsSent; }
-    uint32_t GetTotalSnapshotsSent() const override { return m_TotalSnapshotsReceived; }
+    uint32_t GetTotalInputsSent() const { return m_TotalInputsSent; }
+    uint32_t GetTotalSnapshotsReceived() const { return m_TotalSnapshotsReceived; }
+    size_t GetSnapshotQueueSize() const { return m_SnapshotQueue.size(); }
 
     uint32_t GetRTT() const override;
     uint32_t GetPacketLoss() const override;
     bool IsConnected() const override { return m_IsConnected; }
+    uint32_t LastDisconnectReason() const override { return m_LastDisconnectReason; }
 
     // See INetwork. IsJoinSettled is true on success or on give-up.
     void LeaveSession() override;
     void BeginJoinSession() override;
     bool IsJoinSettled() const override { return m_JoinPhase == JoinPhase::Idle; }
 
-    // Cap on the undrained snapshot backlog: only the game scene drains it, so
-    // any other scene would accumulate forever. The oldest is dropped first.
-    static constexpr size_t MAX_QUEUED_SNAPSHOTS = 64;   // 2s @ 32Hz
+    // Hard ceiling on the undrained snapshot backlog. Only Game_Update drains
+    // this, and it runs only in the game scene, so any other scene accumulates
+    // forever - the title screen used to bank ~2400 snapshots (1.8 MB) a
+    // minute and replay the lot in the single frame after PLAY, marching the
+    // player through a match that had already finished. 2s of slack is far more
+    // than a frame loop that is keeping up ever needs; past that the oldest is
+    // dropped, because a snapshot is a complete world state and the newest is
+    // the only one that matters.
+    static constexpr size_t MAX_QUEUED_SNAPSHOTS = 128;  // 2s @ 64Hz
 
     // ENet-specific
     void PollEvents();
@@ -86,9 +88,14 @@ private:
     uint16_t m_ServerPort;
     bool m_IsConnected;
 
-    // Filled by PollEvents, drained by ReceiveSnapshot.
-    std::queue<Snapshot> m_SnapshotQueue;
-    mutable std::mutex m_SnapshotMutex;
+    // Incoming snapshot queue (filled by PollEvents, consumed by ReceiveSnapshot),
+    // each stamped with its arrival time. Single-threaded: no lock.
+    struct QueuedSnapshot {
+        Snapshot snapshot;
+        double recvTime;
+    };
+    std::deque<QueuedSnapshot> m_SnapshotQueue;
+    uint32_t m_LastDisconnectReason = DisconnectReason::NONE;
 
     uint32_t m_TotalInputsSent;
     uint32_t m_TotalSnapshotsReceived;

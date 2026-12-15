@@ -10,8 +10,27 @@
 // colliders, nothing solid outside the yard, no spawn inside geometry, no prop
 // buried in a solid); any violation aborts.
 //
-// Build and run from the client repo root in a VS developer prompt:
-//   cl /nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I Game
+// Every piece of geometry is an FBX from resource/model: the Low Poly Shooter
+// Pack's props, plus the container authored in tools/blender_build_assets.py.
+// The only box brush left is the ground slab. Nothing is scaled by eye and
+// nothing carries a hand-written collider, because both of those produced the
+// previous attempt's failures — containers interpenetrating each other, and
+// props rendering on their backs inside colliders twice their size.
+//
+// Two rules keep it that way:
+//
+//   1. Size, pivot and orientation are MEASURED from the FBX at generation
+//      time (see Measure), through the same Assimp flags and the same node
+//      transform baking Graphics/model.cpp performs. Anything the player can
+//      collide with gets its collider from those same measured bounds, so the
+//      visual and the collision volume cannot disagree.
+//   2. The result is validated before it is written: no two colliders may
+//      overlap, nothing solid may leave the yard, no spawn may sit inside
+//      geometry, and no decorative prop may be buried in a solid. A violation
+//      aborts rather than shipping a broken map.
+//
+// Build and run from the client repo root inside a VS developer prompt:
+//   cl /nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I Game /I Shared
 //      /I ThirdParty\assimp\include tools\yard_convert.cpp
 //      /Fe:yard_convert.exe
 //      /link /LIBPATH:ThirdParty\assimp\lib assimp-vc143-mt.lib

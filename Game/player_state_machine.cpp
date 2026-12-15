@@ -84,10 +84,7 @@ PlayerState PlayerStateMachine::GetPlayerState() const
 
 void PlayerStateMachine::SetWeaponState(WeaponState state)
 {
-	if (state != m_WeaponState) m_StateTimer = 0.0;
 	m_WeaponState = state;
-	// Only Update's natural timeout sets m_ReloadJustCompleted, so an interrupt
-	// through here never refills ammo.
 }
 
 WeaponState PlayerStateMachine::GetWeaponState() const
@@ -97,22 +94,9 @@ WeaponState PlayerStateMachine::GetWeaponState() const
 
 void PlayerStateMachine::Update(double elapsed_time, Animator* animator)
 {
-	// Reloads complete on a timer, not on animation progress.
-	if (m_WeaponState == WeaponState::RELOADING ||
-	    m_WeaponState == WeaponState::RELOADING_OUT_OF_AMMO)
-	{
-		m_StateTimer += elapsed_time;
-		double duration = (m_WeaponState == WeaponState::RELOADING_OUT_OF_AMMO)
-			? WeaponConfig::RELOAD_OUT_OF_AMMO_DURATION
-			: WeaponConfig::RELOAD_DURATION;
-		if (m_StateTimer >= duration)
-		{
-			m_WeaponState = WeaponState::HIP;
-			m_StateTimer = 0.0;
-			m_ReloadJustCompleted = true;  // Only natural timeout sets this
-		}
-	}
-
+	// ----------------------------------------------------------------
+	// 1. Auto-transitions: check if a one-shot animation is done
+	// ----------------------------------------------------------------
 	auto transIt = m_AutoTransitions.find(m_WeaponState);
 	if (transIt != m_AutoTransitions.end())
 	{
@@ -163,11 +147,4 @@ void PlayerStateMachine::Update(double elapsed_time, Animator* animator)
 	}
 
 	animator->Update(elapsed_time);
-}
-
-bool PlayerStateMachine::ConsumeReloadCompleted()
-{
-	bool r = m_ReloadJustCompleted;
-	m_ReloadJustCompleted = false;
-	return r;
 }

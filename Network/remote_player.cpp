@@ -1,3 +1,10 @@
+//=============================================================================
+// remote_player.cpp
+//
+// RemotePlayer: renders the state sampled from its RemoteTimeline at the
+// frame's render tick.
+//=============================================================================
+
 #include "remote_player.h"
 #include "reticle.h"
 #include "shader_3d_ani.h"
@@ -11,19 +18,13 @@ RemotePlayer g_RemotePlayers[MAX_PLAYERS];
 bool g_RemotePlayerActive[MAX_PLAYERS] = {};
 
 RemotePlayer::RemotePlayer()
-    : m_InterpolationDelay(INTERPOLATION_DELAY)
-    , m_MaxExtrapolationTime(MAX_EXTRAPOLATION_TIME)
-    , m_RenderPosition{ 0.0f, 0.0f, 0.0f }
+    : m_RenderPosition{ 0.0f, 0.0f, 0.0f }
     , m_Velocity{ 0.0f, 0.0f, 0.0f }
     , m_Yaw(0.0f)
     , m_Pitch(0.0f)
     , m_StateFlags(0)
     , m_SyncMode("INIT")
-    , m_LerpFactor(0.0f)
-    , m_LastRenderTime(0.0)
-    , m_StuckFrameCount(0)
-    , m_LastRenderPosition{ 0.0f, 0.0f, 0.0f }
-    , m_IsStuck(false)
+    , m_LastRenderTick(0.0)
     , m_IsActive(false)
     , m_TeamId(PlayerTeam::RED)
     , m_Height(1.6f)
@@ -53,7 +54,7 @@ void RemotePlayer::Initialize(const XMFLOAT3& position)
     m_ModelFront = { 0.0f, 0.0f, 1.0f };
     m_IsActive = true;
     m_SyncMode = "INIT";
-    m_SnapshotBuffer.clear();
+    m_Timeline.Reset();
     
     const char* modelPath = (m_TeamId == PlayerTeam::BLUE)
         ? "resource/model/lpsp_tpc_blue_003.fbx"
@@ -84,7 +85,7 @@ void RemotePlayer::Initialize(const XMFLOAT3& position)
 void RemotePlayer::Finalize()
 {
     m_IsActive = false;
-    m_SnapshotBuffer.clear();
+    m_Timeline.Reset();
     
     if (m_StateMachine)
     {
@@ -167,131 +168,63 @@ void RemotePlayer::SetTeam(uint8_t teamId)
     m_ReticleCenter = Reticle_GetCenter(m_ReticleModel);
 }
 
-void RemotePlayer::PushSnapshot(const NetPlayerState& state, double currentTime)
+//-----------------------------------------------------------------------------
+// PushState / ResetTimeline
+//-----------------------------------------------------------------------------
+void RemotePlayer::PushState(uint32_t serverTick, const RemotePlayerState& state)
 {
-    RemoteSnapshot snapshot;
-    snapshot.state = state;
-    snapshot.receiveTime = currentTime;
-    
-    m_SnapshotBuffer.push_back(snapshot);
-    
-    while (m_SnapshotBuffer.size() > MAX_BUFFER_SIZE)
-    {
-        m_SnapshotBuffer.erase(m_SnapshotBuffer.begin());
-    }
+    m_Timeline.Push(serverTick, state);
 }
 
-void RemotePlayer::Update(double elapsed_time, double currentTime)
+void RemotePlayer::ResetTimeline()
+{
+    m_Timeline.Reset();
+    m_SyncMode = "NODATA";
+}
+
+//-----------------------------------------------------------------------------
+// ApplyState - copy a sampled state into the render fields
+//-----------------------------------------------------------------------------
+void RemotePlayer::ApplyState(const RemotePlayerState& s)
+{
+    m_RenderPosition = { s.position.x, s.position.y, s.position.z };
+    m_Velocity = { s.velocity.x, s.velocity.y, s.velocity.z };
+    m_Yaw = s.yaw;
+    m_Pitch = s.pitch;
+    m_StateFlags = s.flags;
+}
+
+//-----------------------------------------------------------------------------
+// Update - sample the timeline at the render tick (called every frame)
+//-----------------------------------------------------------------------------
+void RemotePlayer::Update(double elapsed_time, double renderTick)
 {
     if (!m_IsActive) return;
-    
-    double renderTime = currentTime - m_InterpolationDelay;
-    m_LastRenderTime = renderTime;  // debug readout
-    
-    // For stuck detection
-    DirectX::XMFLOAT3 prevPos = m_RenderPosition;
-    
-    if (m_SnapshotBuffer.empty())
+    m_LastRenderTick = renderTick;
+
+    RemotePlayerState sampled{};
+    bool extrapolated = false;
+    if (!m_Timeline.Sample(renderTick, sampled, extrapolated))
     {
         m_SyncMode = "NODATA";
-        m_LerpFactor = 0.0f;
         return;
     }
-    
-    // Find adjacent snapshots with snap[i].time <= renderTime < snap[i+1].time.
-    int fromIdx = -1;
-    int toIdx = -1;
-    
-    for (size_t i = 0; i + 1 < m_SnapshotBuffer.size(); ++i)
-    {
-        double t0 = m_SnapshotBuffer[i].receiveTime;
-        double t1 = m_SnapshotBuffer[i + 1].receiveTime;
-        
-        if (t0 >= t1) continue;  // out of order or duplicate
-        
-        if (t0 <= renderTime && renderTime < t1)
-        {
-            fromIdx = static_cast<int>(i);
-            toIdx = static_cast<int>(i + 1);
-            break;
-        }
-    }
-    
-    if (fromIdx >= 0 && toIdx >= 0)
-    {
-        m_SyncMode = "INTERP";
-        InterpolateBetween(m_SnapshotBuffer[fromIdx], m_SnapshotBuffer[toIdx], renderTime);
-    }
-    else
-    {
-        const RemoteSnapshot& oldest = m_SnapshotBuffer.front();
-        const RemoteSnapshot& newest = m_SnapshotBuffer.back();
-        
-        if (renderTime < oldest.receiveTime)
-        {
-            // renderTime is before every buffered snapshot
-            m_SyncMode = "WAIT";
-            m_RenderPosition = oldest.state.position;
-            m_Velocity = oldest.state.velocity;
-            m_Yaw = oldest.state.yaw;
-            m_Pitch = oldest.state.pitch;
-            m_StateFlags = oldest.state.stateFlags;
-            m_LerpFactor = 0.0f;
-        }
-        else if (renderTime >= newest.receiveTime)
-        {
-            double timeSinceNewest = renderTime - newest.receiveTime;
-            
-            if (timeSinceNewest < m_MaxExtrapolationTime)
-            {
-                m_SyncMode = "EXTRAP";
-                ExtrapolateFrom(newest, timeSinceNewest);
-            }
-            else
-            {
-                m_SyncMode = "SNAP";
-                m_RenderPosition = newest.state.position;
-                m_Velocity = newest.state.velocity;
-                m_Yaw = newest.state.yaw;
-                m_Pitch = newest.state.pitch;
-                m_StateFlags = newest.state.stateFlags;
-                m_LerpFactor = 1.0f;
-            }
-        }
-    }
-    
-    // Stuck: position unchanged for 3+ frames while moving.
-    float velMag = sqrtf(m_Velocity.x * m_Velocity.x + m_Velocity.z * m_Velocity.z);
-    bool posChanged = (prevPos.x != m_RenderPosition.x || 
-                       prevPos.y != m_RenderPosition.y || 
-                       prevPos.z != m_RenderPosition.z);
-    
-    if (!posChanged && velMag > 0.1f)
-    {
-        m_StuckFrameCount++;
-        if (m_StuckFrameCount >= 3)
-        {
-            m_IsStuck = true;
-        }
-    }
-    else
-    {
-        m_StuckFrameCount = 0;
-        m_IsStuck = false;
-    }
-    m_LastRenderPosition = m_RenderPosition;
-    
+    m_SyncMode = extrapolated ? "EXTRAP" : "INTERP";
+    ApplyState(sampled);
+
+    // Update model facing direction
     m_ModelFront.x = sinf(m_Yaw);
     m_ModelFront.y = 0.0f;
     m_ModelFront.z = cosf(m_Yaw);
-    
+
+    // Update state machine based on velocity
     bool isGrounded = (m_StateFlags & NetStateFlags::IS_GROUNDED) != 0;
     if (m_StateMachine)
     {
         m_StateMachine->DeriveStateFromVelocity(
             m_Velocity.x, m_Velocity.z, m_Velocity.y, isGrounded, m_Yaw
         );
-        
+
         if (m_StateFlags & NetStateFlags::IS_RELOADING)
         {
             if (m_StateFlags & NetStateFlags::IS_RELOAD_EMPTY)
@@ -307,88 +240,9 @@ void RemotePlayer::Update(double elapsed_time, double currentTime)
         {
             m_StateMachine->SetWeaponState(RemoteWeaponState::NONE);
         }
-        
+
         m_StateMachine->Update(elapsed_time, m_Animator);
     }
-    
-    // Drop old snapshots, keeping at least 3 as interpolation margin.
-    while (m_SnapshotBuffer.size() > 3 && 
-           m_SnapshotBuffer.front().receiveTime < renderTime - 0.5)
-    {
-        m_SnapshotBuffer.erase(m_SnapshotBuffer.begin());
-    }
-}
-
-void RemotePlayer::InterpolateBetween(const RemoteSnapshot& a, const RemoteSnapshot& b, double renderTime)
-{
-    // Respawn/teleport guard. A respawn moves the player and clears IS_DEAD in
-    // the same snapshot; lerping across it would slide the model across the map
-    // as it reappears. Snap to 'b' when IS_DEAD differs (the reliable trigger,
-    // and the only one for mock bots that respawn ~1.5 m away) or when the
-    // displacement exceeds what is plausible for the pair's time gap.
-    const bool aDead = (a.state.stateFlags & NetStateFlags::IS_DEAD) != 0;
-    const bool bDead = (b.state.stateFlags & NetStateFlags::IS_DEAD) != 0;
-
-    const float dx = b.state.position.x - a.state.position.x;
-    const float dy = b.state.position.y - a.state.position.y;
-    const float dz = b.state.position.z - a.state.position.z;
-    const float jumpSq = dx * dx + dy * dy + dz * dz;
-
-    // Well above run speed (8 m/s) plus jump/fall headroom, and scaled by the
-    // gap so a fast player across a few dropped snapshots still lerps.
-    const double gap = b.receiveTime - a.receiveTime;
-    const float maxStep = 14.0f * static_cast<float>(gap > 0.0 ? gap : 0.0) + 0.5f;
-
-    if (aDead != bDead || jumpSq > maxStep * maxStep)
-    {
-        m_RenderPosition = b.state.position;
-        m_Velocity       = b.state.velocity;
-        m_Yaw            = b.state.yaw;
-        m_Pitch          = b.state.pitch;
-        m_StateFlags     = b.state.stateFlags;
-        m_LerpFactor     = 1.0f;
-        return;
-    }
-
-    double duration = b.receiveTime - a.receiveTime;
-    if (duration <= 0.0) duration = 0.001;
-    
-    float t = static_cast<float>((renderTime - a.receiveTime) / duration);
-    t = std::max(0.0f, std::min(1.0f, t));
-    m_LerpFactor = t;  // debug readout
-    
-    m_RenderPosition.x = a.state.position.x + (b.state.position.x - a.state.position.x) * t;
-    m_RenderPosition.y = a.state.position.y + (b.state.position.y - a.state.position.y) * t;
-    m_RenderPosition.z = a.state.position.z + (b.state.position.z - a.state.position.z) * t;
-    
-    // Velocity drives the animation state.
-    m_Velocity.x = a.state.velocity.x + (b.state.velocity.x - a.state.velocity.x) * t;
-    m_Velocity.y = a.state.velocity.y + (b.state.velocity.y - a.state.velocity.y) * t;
-    m_Velocity.z = a.state.velocity.z + (b.state.velocity.z - a.state.velocity.z) * t;
-    
-    // Shortest path for yaw, or the model spins at the +-PI wrap.
-    float yawDiff = b.state.yaw - a.state.yaw;
-    if (yawDiff > XM_PI)       yawDiff -= XM_2PI;
-    else if (yawDiff < -XM_PI) yawDiff += XM_2PI;
-    m_Yaw = a.state.yaw + yawDiff * t;
-
-    m_Pitch = a.state.pitch + (b.state.pitch - a.state.pitch) * t;
-    
-    m_StateFlags = b.state.stateFlags;
-}
-
-void RemotePlayer::ExtrapolateFrom(const RemoteSnapshot& latest, double dt)
-{
-    float fdt = static_cast<float>(dt);
-    
-    m_RenderPosition.x = latest.state.position.x + latest.state.velocity.x * fdt;
-    m_RenderPosition.y = latest.state.position.y + latest.state.velocity.y * fdt;
-    m_RenderPosition.z = latest.state.position.z + latest.state.velocity.z * fdt;
-    
-    m_Velocity = latest.state.velocity;
-    m_Yaw = latest.state.yaw;
-    m_Pitch = latest.state.pitch;
-    m_StateFlags = latest.state.stateFlags;
 }
 
 void RemotePlayer::Draw()
@@ -460,16 +314,4 @@ std::string RemotePlayer::GetMoveDirectionString() const
     if (m_StateMachine)
         return m_StateMachine->GetMoveDirectionString();
     return "N/A";
-}
-
-double RemotePlayer::GetOldestSnapshotTime() const
-{
-    if (m_SnapshotBuffer.empty()) return 0.0;
-    return m_SnapshotBuffer.front().receiveTime;
-}
-
-double RemotePlayer::GetNewestSnapshotTime() const
-{
-    if (m_SnapshotBuffer.empty()) return 0.0;
-    return m_SnapshotBuffer.back().receiveTime;
 }

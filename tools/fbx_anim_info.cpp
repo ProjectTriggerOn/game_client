@@ -1,8 +1,12 @@
-// Standalone diagnostic, not in the vcxproj. For each FBX given on the command
-// line, prints every animation's index, name, duration in ticks, ticks per
-// second and duration in seconds, so animation lengths (e.g. the reload
-// durations in Network/net_common.h) can be re-measured instead of worked out
-// by hand.
+//=============================================================================
+// fbx_anim_info.cpp - standalone diagnostic tool.
+// NOT in the vcxproj. Follows the Game/tests/ standalone convention:
+//   For each FBX path given on the command line, prints every animation the
+//   file contains: index, name, duration in ticks, ticks-per-second, and the
+//   derived duration in seconds. This exists so animation lengths (e.g. for
+//   matching an audio cue to a weapon animation) can be re-measured on demand
+//   instead of by hand, the way the reload durations (now WeaponConfig in Shared/sim_config.h)
+//   were originally derived.
 //
 // Build (from repo root, inside a vcvars64 PowerShell, not Git Bash):
 //   cl /nologo /std:c++17 /EHsc /W4 /I ThirdParty\assimp\include ^

@@ -4,16 +4,23 @@
 
 #include <DirectXMath.h>
 #include <cstdint>
+#include <vector>
 
-class CollisionWorld;
+#include "sim_collision.h"
+
 namespace mapio { struct MapData; }
 
 void Map_Initialize();
 void Map_Finalize();
 void Map_Draw();
 
-// Register all map colliders into a CollisionWorld.
-void Map_RegisterColliders(CollisionWorld& world);
+// The loaded map's colliders for the shared sim (prediction, the mock server,
+// impact effects). Rebuilt on every load and on Map_SetLoadedData; forces the
+// lazy default-map load.
+const std::vector<sim::Collider>& Map_GetColliders();
+
+// The loaded map itself, for the in-process mock server.
+const mapio::MapData& Map_GetLoadedData();
 
 // Load a .map file into the module's in-memory map. If never called,
 // Map_Initialize / Map_RegisterColliders lazily load "resource/maps/default.map".

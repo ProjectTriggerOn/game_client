@@ -1,37 +1,35 @@
 #pragma once
-// In-process queues between the client and MockServer, for local testing.
+//=============================================================================
+// mock_network.h
+//
+// Offline play: INetwork over net::MockHost, which runs the shared GameServer
+// in-process with scripted bots. The local player is slot 0. The main loop
+// calls Update(dt) where the ENet build calls PollEvents.
+//=============================================================================
 
 #include "i_network.h"
-#include <queue>
-#include <mutex>
+#include "mock_host.h"
 
 class MockNetwork : public INetwork
 {
 public:
-    MockNetwork() = default;
-    ~MockNetwork() override = default;
-
+    // Starts the in-process server on the map the game has loaded.
     void Initialize() override;
     void Finalize() override;
 
-    void SendInputCmd(const InputCmd& cmd) override;
-    bool ReceiveInputCmd(InputCmd& outCmd) override;
-    size_t GetInputQueueSize() const override;
+    // Runs the server's 64 Hz ticks that are due; snapshots produced here are
+    // stamped with this frame's time.
+    void Update(double dt);
 
-    void SendSnapshot(const Snapshot& snapshot) override;
-    bool ReceiveSnapshot(Snapshot& outSnapshot) override;
-    size_t GetSnapshotQueueSize() const override;
+    void SendInputPacket(const InputPacket& packet) override;
+    bool ReceiveSnapshot(Snapshot& outSnapshot, double& outRecvTime) override;
 
-    uint32_t GetTotalInputsSent() const override { return m_TotalInputsSent; }
-    uint32_t GetTotalSnapshotsSent() const override { return m_TotalSnapshotsSent; }
+    void LeaveSession() override;
+    void BeginJoinSession() override;
+
+    const net::MockHost& Host() const { return m_Host; }
 
 private:
-    std::queue<InputCmd> m_UpstreamQueue;
-    mutable std::mutex m_UpstreamMutex;
-
-    std::queue<Snapshot> m_DownstreamQueue;
-    mutable std::mutex m_DownstreamMutex;
-
-    uint32_t m_TotalInputsSent = 0;
-    uint32_t m_TotalSnapshotsSent = 0;
+    net::MockHost m_Host;
+    double m_FrameTime = 0.0;
 };

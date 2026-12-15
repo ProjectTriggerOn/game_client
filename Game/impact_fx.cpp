@@ -3,9 +3,8 @@
 #include "decal.h"
 #include "particle.h"
 #include "billboard.h"
-#include "collision_world.h"
-#include "game.h"
-#include "player_fps.h"
+#include "map.h"
+#include "net_client_types.h"
 #include "direct3d.h"
 #include "texture.h"
 #include "debug_log.h"
@@ -27,7 +26,6 @@ namespace
 
 	int g_SparkTexId = -1;
 	int g_SparkConfigId = -1;
-	int g_LastFireCounter = -1; // last seen PlayerFps fire counter
 }
 
 void ImpactFx_Initialize()
@@ -56,8 +54,6 @@ void ImpactFx_Initialize()
 	spark.alphaFadeout = true;
 	spark.textureId = g_SparkTexId;
 	g_SparkConfigId = Particle_RegisterConfig(spark);
-
-	g_LastFireCounter = -1;
 }
 
 void ImpactFx_Finalize()
@@ -74,72 +70,42 @@ static void HitSparkBurst(const XMFLOAT3& hitPos, const XMFLOAT3& normal)
 
 void ImpactFx_Update(double elapsed_time)
 {
-	// Particles advance even when the shot polling below returns early.
 	Particle_Update(elapsed_time);
+}
 
-	// Poll the client-predicted fire counter: it increments in
-	// PlayerFps::ConsumeRound at trigger time, which is when a hitscan should be
-	// shown client-side.
-	PlayerFps* player = Game_GetLocalPlayer();
-	if (!player) return;
-
-	const int fire = player->GetFireCounter();
-	if (g_LastFireCounter == -1) { g_LastFireCounter = fire; return; }
-
-	// u16 wrap-aware difference: how many shots since last frame.
-	const unsigned diff = static_cast<unsigned>(fire - g_LastFireCounter) & 0xFFFFu;
-	if (diff == 0) return;
-	g_LastFireCounter = fire;
-	// Rollback repair can rewind the counter (ApplyServerCorrection); a big jump
-	// back is a resync, not a burst of shots, so cap it at one visual burst.
-	const int shots = (diff > 8) ? 1 : static_cast<int>(diff);
-
-	// Same ray as the server: eye + camera front.
-	const XMFLOAT3 eye = player->GetEyePosition();
-	const XMFLOAT3 dir = player->GetFront();
-
-	const CollisionWorld* world = Game_GetCollisionWorld();
-	if (!world) return;
-
-	for (int s = 0; s < shots; ++s)
+void ImpactFx_OnShot(const sim::ShotRay& shot)
+{
+	// The predicted shot ray is the one the server resolves (ComputeShotRay on
+	// the same post-step state), so the decal lands where the hit is decided.
+	const XMFLOAT3 eye = ToXM(shot.origin);
+	const XMFLOAT3 dir = ToXM(shot.dir);
+	const Ray ray{ eye, dir };
+	float bestT = 0.0f;
+	XMFLOAT3 bestNormal{};
+	bool hit = false;
+	for (const sim::Collider& col : Map_GetColliders())
 	{
-		const Ray ray{ eye, dir };
-		float bestT = 0.0f;
-		XMFLOAT3 bestNormal{};
-		bool hit = false;
-		for (const auto& col : world->GetColliders())
+		const AABB box{ ToXM(col.box.min), ToXM(col.box.max) };
+		float t = 0.0f;
+		XMFLOAT3 n{};
+		if (Raycast_AABB(ray, box, t, n) && (!hit || t < bestT))
 		{
-			float t = 0.0f;
-			XMFLOAT3 n{};
-			if (Raycast_AABB(ray, col.aabb, t, n) && (!hit || t < bestT))
-			{
-				hit = true;
-				bestT = t;
-				bestNormal = n;
-			}
+			hit = true;
+			bestT = t;
+			bestNormal = n;
 		}
-		// Raycast_AABB reports origin-inside-box hits as t==0 with outNormal
-		// untouched; there is nothing to draw for those.
-		if (!hit || bestT <= 0.0f) continue;
-
-		const XMFLOAT3 hitPos{
-			eye.x + dir.x * bestT,
-			eye.y + dir.y * bestT,
-			eye.z + dir.z * bestT };
-
-		Decal_Create(hitPos, bestNormal);
-		HitSparkBurst(hitPos, bestNormal);
-
-		// TEMP DIAGNOSTIC: log every spawn's normal + lifted center so missing
-		// orientations can be diffed offline.
-		const XMFLOAT3 lifted{ hitPos.x + bestNormal.x * 0.05f,
-			hitPos.y + bestNormal.y * 0.05f,
-			hitPos.z + bestNormal.z * 0.05f };
-		DebugLog_Printf("impact",
-			"spawn n=(%.2f,%.2f,%.2f) hit=(%.2f,%.2f,%.2f) center=(%.2f,%.2f,%.2f)",
-			bestNormal.x, bestNormal.y, bestNormal.z,
-			hitPos.x, hitPos.y, hitPos.z, lifted.x, lifted.y, lifted.z);
 	}
+
+	// Raycast_AABB reports origin-inside-box hits as t==0 with outNormal
+	// left untouched, so treat those as no visual impact (nothing to hit).
+	if (!hit || bestT <= 0.0f) return;
+
+	const XMFLOAT3 hitPos{
+		eye.x + dir.x * bestT,
+		eye.y + dir.y * bestT,
+		eye.z + dir.z * bestT };
+	Decal_Create(hitPos, bestNormal);
+	HitSparkBurst(hitPos, bestNormal);
 }
 
 void ImpactFx_SetCamera(const XMFLOAT4X4& view)

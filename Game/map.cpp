@@ -7,8 +7,8 @@
 
 #include "map.h"
 #include "map_io.h"
-#include "collision_world.h"
-#include "net_common.h"
+#include "sim_collision.h"
+#include "sim_types.h"
 #include "cube.h"
 #include "mesh_field.h"
 #include "model.h"
@@ -51,6 +51,9 @@ namespace {
 	int            g_CubeTexId = -1;
 	mapio::MapData g_LoadedMap;
 	bool           g_MapLoaded = false;
+	// The loaded map's colliders in the shared sim's form; rebuilt on every
+	// load so prediction, the mock server and effects all see the same boxes.
+	std::vector<sim::Collider> g_Colliders;
 
 	const char* kDefaultMapPath = "resource/maps/default.map";
 
@@ -59,6 +62,7 @@ namespace {
 		if (!mapio::Read(kDefaultMapPath, g_LoadedMap)) {
 			// default.map missing next to the exe: leave the map empty (bare floor).
 		}
+		g_Colliders = sim::CollidersFromMap(g_LoadedMap);
 		g_MapLoaded = true;
 	}
 
@@ -108,6 +112,7 @@ namespace {
 bool Map_LoadFromFile(const char* path) {
 	g_LoadedMap = mapio::MapData{};
 	bool ok = mapio::Read(path, g_LoadedMap);
+	g_Colliders = sim::CollidersFromMap(g_LoadedMap);
 	g_MapLoaded = true;   // mark loaded even on failure so EnsureLoaded doesn't overwrite
 	if (ok) Map_UploadPointLights({ 0.0f, 0.0f, 0.0f });
 	return ok;
@@ -150,6 +155,7 @@ void Map_UpdatePointLightsNearCamera(const DirectX::XMFLOAT3& cameraPos) {
 
 void Map_SetLoadedData(const mapio::MapData& d) {
 	g_LoadedMap = d;
+	g_Colliders = sim::CollidersFromMap(g_LoadedMap);
 	g_MapLoaded = true;
 	Map_UploadPointLights({ 0.0f, 0.0f, 0.0f });
 }
@@ -286,11 +292,12 @@ void Map_Draw() {
 	}
 }
 
-void Map_RegisterColliders(CollisionWorld& world) {
+const std::vector<sim::Collider>& Map_GetColliders() {
 	EnsureLoaded();
-	world.Clear();
-	for (const auto& a : g_LoadedMap.colliders) {
-		AABB aabb = { { a.minX, a.minY, a.minZ }, { a.maxX, a.maxY, a.maxZ } };
-		world.AddAABB(aabb, a.isGround != 0);
-	}
+	return g_Colliders;
+}
+
+const mapio::MapData& Map_GetLoadedData() {
+	EnsureLoaded();
+	return g_LoadedMap;
 }

@@ -1,74 +1,68 @@
-// The mutexes are there so the server side could move to another thread.
+//=============================================================================
+// mock_network.cpp
+//=============================================================================
 
 #include "mock_network.h"
 
+#include "debug_log.h"
+#include "map.h"
+#include "system_timer.h"
+
+namespace {
+
+void ServerLog(LogLevel level, const char* line)
+{
+    DebugLog_Printf("server", "%s%s", level == LogLevel::WARN ? "WARN: " : "", line);
+}
+
+} // namespace
+
 void MockNetwork::Initialize()
 {
-    std::lock_guard<std::mutex> upLock(m_UpstreamMutex);
-    std::lock_guard<std::mutex> downLock(m_DownstreamMutex);
-    
-    while (!m_UpstreamQueue.empty()) m_UpstreamQueue.pop();
-    while (!m_DownstreamQueue.empty()) m_DownstreamQueue.pop();
-    
-    m_TotalInputsSent = 0;
-    m_TotalSnapshotsSent = 0;
+    m_Host.Initialize(Map_GetLoadedData(), ServerLog);
+    m_FrameTime = SystemTimer_GetTime();
 }
 
 void MockNetwork::Finalize()
 {
-    std::lock_guard<std::mutex> upLock(m_UpstreamMutex);
-    std::lock_guard<std::mutex> downLock(m_DownstreamMutex);
-    
-    while (!m_UpstreamQueue.empty()) m_UpstreamQueue.pop();
-    while (!m_DownstreamQueue.empty()) m_DownstreamQueue.pop();
+    if (m_Host.Joined())
+    {
+        m_Host.Leave();
+    }
 }
 
-void MockNetwork::SendInputCmd(const InputCmd& cmd)
+void MockNetwork::Update(double dt)
 {
-    std::lock_guard<std::mutex> lock(m_UpstreamMutex);
-    m_UpstreamQueue.push(cmd);
-    m_TotalInputsSent++;
+    m_FrameTime = SystemTimer_GetTime();
+    m_Host.Update(dt);
 }
 
-bool MockNetwork::ReceiveInputCmd(InputCmd& outCmd)
+void MockNetwork::SendInputPacket(const InputPacket& packet)
 {
-    std::lock_guard<std::mutex> lock(m_UpstreamMutex);
-    if (m_UpstreamQueue.empty())
+    m_Host.SendInputPacket(packet);
+}
+
+bool MockNetwork::ReceiveSnapshot(Snapshot& outSnapshot, double& outRecvTime)
+{
+    if (!m_Host.ReceiveSnapshot(outSnapshot))
     {
         return false;
     }
-    outCmd = m_UpstreamQueue.front();
-    m_UpstreamQueue.pop();
+    outRecvTime = m_FrameTime;
     return true;
 }
 
-size_t MockNetwork::GetInputQueueSize() const
+void MockNetwork::LeaveSession()
 {
-    std::lock_guard<std::mutex> lock(m_UpstreamMutex);
-    return m_UpstreamQueue.size();
-}
-
-void MockNetwork::SendSnapshot(const Snapshot& snapshot)
-{
-    std::lock_guard<std::mutex> lock(m_DownstreamMutex);
-    m_DownstreamQueue.push(snapshot);
-    m_TotalSnapshotsSent++;
-}
-
-bool MockNetwork::ReceiveSnapshot(Snapshot& outSnapshot)
-{
-    std::lock_guard<std::mutex> lock(m_DownstreamMutex);
-    if (m_DownstreamQueue.empty())
+    if (m_Host.Joined())
     {
-        return false;
+        m_Host.Leave();
     }
-    outSnapshot = m_DownstreamQueue.front();
-    m_DownstreamQueue.pop();
-    return true;
 }
 
-size_t MockNetwork::GetSnapshotQueueSize() const
+void MockNetwork::BeginJoinSession()
 {
-    std::lock_guard<std::mutex> lock(m_DownstreamMutex);
-    return m_DownstreamQueue.size();
+    // A new session is a fresh slot: leave first so the server rearms it.
+    LeaveSession();
+    m_Host.Join();
 }

@@ -12,9 +12,9 @@
 #include <sstream>
 
 #include "ms_logger.h"
-#include "net_common.h"
+#include "command_builder.h"
+#include "net_client_types.h"
 #include "i_network.h"
-#include "input_producer.h"
 #include "remote_player.h"
 #include "game.h"
 #include "config.h"
@@ -90,7 +90,9 @@ void PlayerCamFps_Update([[maybe_unused]] double elapsed_time, const DirectX::XM
 	int dx = MSLogger_GetX();
 	int dy = MSLogger_GetY();
 
-	g_cameraYaw += dx * g_Sensitivity;
+	// Yaw stays in [-pi, pi), the range the command carries and the server
+	// reports, so camera and command always agree.
+	g_cameraYaw = net::WrapYaw(g_cameraYaw + dx * g_Sensitivity);
 	if (g_invertY)
 	{
 		g_cameraPitch -= dy * g_Sensitivity;
@@ -238,73 +240,45 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 		ss << "Connected: " << (g_pNetwork->IsConnected() ? "YES" : "NO")
 		   << "   RTT: " << g_pNetwork->GetRTT() << "ms"
 		   << "   PacketLoss: " << std::fixed << std::setprecision(1) << lossPercent << "%\n";
-		ss << "InputsSent: " << g_pNetwork->GetTotalInputsSent()
-		   << "   SnapQueue: " << g_pNetwork->GetSnapshotQueueSize() << "\n";
 	}
-	ss << "SnapRate: " << g_NetDebugInfo.snapshotsPerSecond << "/s (expect 32)"
-	   << "   TickDelta: " << g_NetDebugInfo.tickDelta << " (expect 1)\n";
+	ss << "SnapRate: " << g_NetDebugInfo.snapshotsPerSecond << "/s (expect 64)"
+	   << "   TickDelta: " << g_NetDebugInfo.tickDelta << " (expect 1)"
+	   << "   Tick: " << g_NetDebugInfo.lastServerTick << "\n";
 
-	// Lag compensation: the view tick we report in InputCmd.viewTick
-	{
-		uint32_t viewTick = 0;
-		float viewFrac = 0.0f;
-		Game_GetViewTick(viewTick, viewFrac);
-		if (viewTick != 0)
-		{
-			// How far behind "now" the viewed world is, i.e. how far the server
-			// rewinds hitboxes for our shots (client tick ~ server tick).
-			const double lagTicks = static_cast<double>(Game_GetClientTick())
-				- (static_cast<double>(viewTick) + static_cast<double>(viewFrac));
-			ss << "LagComp: viewing tick " << viewTick
-			   << " (-" << std::fixed << std::setprecision(1) << lagTicks
-			   << "t / " << std::setprecision(0) << (lagTicks * 1000.0 / 32.0)
-			   << "ms behind)\n";
-		}
-		else
-		{
-			ss << "LagComp: no view data\n";
-		}
-	}
+	// ---- Input clock (C5/C7) ----
+	ss << "Lead: " << std::fixed << std::setprecision(2) << g_NetDebugInfo.inputLead
+	   << " (target " << g_NetDebugInfo.targetLead << ")"
+	   << "   Underruns: " << g_NetDebugInfo.underruns
+	   << "   Resyncs: " << g_NetDebugInfo.resyncs
+	   << " (jump " << g_NetDebugInfo.jumps << " / pause " << g_NetDebugInfo.pauses
+	   << " / renumber " << g_NetDebugInfo.renumbers << ")\n";
+	ss << "Corrections: " << g_NetDebugInfo.corrections
+	   << "   LastError: " << std::setprecision(3) << g_NetDebugInfo.lastCorrectionError << "m"
+	   << "   ClientTick: " << Game_GetClientTick() << "\n";
 
-	ss << "\n=== Server (32Hz) ===\n";
+	// ---- Remote render clock / lag compensation (C8) ----
 	if (g_NetDebugInfo.hasData)
 	{
-		const NetPlayerState& srvState = g_NetDebugInfo.lastServerState;
-		ss << "Tick: " << g_NetDebugInfo.lastServerTick
-		   << "   Time: " << std::fixed << std::setprecision(1) << g_NetDebugInfo.lastServerTime << "s"
-		   << "   Pos: " << std::setprecision(1)
-		   << srvState.position.x << ", "
-		   << srvState.position.y << ", "
-		   << srvState.position.z << "\n";
+		// The render tick is also the view tick every command reports, so this
+		// delay is how far the server rewinds hitboxes for our shots.
+		const double renderTick = Game_GetRenderTick();
+		ss << "Interp: render tick " << std::setprecision(2) << renderTick
+		   << "   delay " << g_NetDebugInfo.interpDelayTicks << "t / "
+		   << std::setprecision(0) << (g_NetDebugInfo.interpDelayTicks * 1000.0 / sim::TICK_RATE)
+		   << "ms\n";
 	}
 	else
 	{
-		ss << "NO DATA\n";
+		ss << "Interp: no data\n";
 	}
 
-	ss << "\n=== Correction ===  Mode: " << Game_GetCorrectionMode()
-	   << "   Error: " << std::fixed << std::setprecision(3) << Game_GetCorrectionError() << "m\n";
-
-	extern InputProducer* g_pInputProducer;
-	ss << "=== Input (C->S) ===";
-	if (g_pInputProducer)
-	{
-		const InputCmd& cmd = g_pInputProducer->GetLastInputCmd();
-		ss << "  MoveAxis: " << std::fixed << std::setprecision(1)
-		   << cmd.moveAxisX << ", " << cmd.moveAxisY << "   Buttons: ";
-		if (cmd.buttons & InputButtons::FIRE) ss << "FIRE ";
-		if (cmd.buttons & InputButtons::ADS) ss << "ADS ";
-		if (cmd.buttons & InputButtons::JUMP) ss << "JUMP ";
-		if (cmd.buttons & InputButtons::SPRINT) ss << "SPRINT ";
-		if (cmd.buttons == InputButtons::NONE) ss << "NONE";
-	}
-	ss << "\n";
-
+	// ---- Player ----
 	ss << "\n=== Player ===\n";
 	ss << "Team: " << (pf.GetTeam() == PlayerTeam::RED ? "RED" : "BLUE")
-	   << "   Health: " << (int)pf.GetHealth() << "/200" << (pf.IsDead() ? " [DEAD]" : "")
+	   << "   Health: " << (int)pf.GetHealth() << "/" << (int)MatchConfig::MAX_HEALTH << (pf.IsDead() ? " [DEAD]" : "")
 	   << "   " << pf.GetPlayerState() << " / " << pf.GetWeaponState()
-	   << "   FireCounter: " << pf.GetFireCounter() << " (Srv: " << g_NetDebugInfo.lastServerState.fireCounter << ")\n";
+	   << "   FireCounter: " << pf.GetFireCounter()
+	   << "   Ammo: " << pf.GetAmmo() << "/" << pf.GetAmmoReserve() << "\n";
 
 	// Audio lines sit with the local player (the listener) so the variable-length
 	// remote list can't push them off-screen.
@@ -329,14 +303,16 @@ void PlayerCamFps_Debug(const PlayerFps& pf)
 	{
 		if (!g_RemotePlayerActive[rpi] || !g_RemotePlayers[rpi].IsActive()) continue;
 		RemotePlayer& rp = g_RemotePlayers[rpi];
-		// SyncMode is padded so the columns after it line up (modes are 4-6 chars).
+		// SyncMode is padded so the columns after it line up (INIT / INTERP /
+		// EXTRAP / NODATA). behind = how far the render tick trails this
+		// player's newest stored tick.
 		ss << "[" << rpi << "] "
 		   << (rp.GetTeam() == PlayerTeam::RED ? "RED " : "BLU ")
 		   << std::left << std::setw(6) << rp.GetSyncMode() << std::right
-		   << " buf=" << rp.GetBufferSize()
-		   << " t=" << std::fixed << std::setprecision(2) << rp.GetLerpFactor()
-		   << " d=" << std::setprecision(0) << (rp.GetInterpolationDelay() * 1000.0) << "ms";
-		if (rp.IsStuck()) ss << " STUCK";
+		   << " newest=" << rp.GetNewestTick()
+		   << " behind=" << std::fixed << std::setprecision(2)
+		   << (static_cast<double>(rp.GetNewestTick()) - rp.GetLastRenderTick()) << "t"
+		   << (rp.IsDead() ? " DEAD" : "");
 		ss << "\n";
 	}
 

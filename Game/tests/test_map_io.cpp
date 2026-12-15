@@ -1,6 +1,6 @@
 // Standalone round-trip test for map_io.h. No game engine, no DirectXMath.
-// Build: g++ -std=c++17 -Wall -Wextra -I ../ test_map_io.cpp -o test_map_io && ./test_map_io
-#include "../map_io.h"
+// Build (repo root): g++ -std=c++17 -Wall -Wextra -I Shared Game/tests/test_map_io.cpp -o test_map_io && ./test_map_io
+#include "map_io.h"
 #include <cstdio>
 #include <cstring>
 #include <cassert>

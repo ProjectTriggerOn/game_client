@@ -8,7 +8,7 @@ bool Rise(uint32_t prevFlags, uint32_t currFlags, uint32_t bit)
     return (currFlags & bit) != 0 && (prevFlags & bit) == 0;
 }
 
-float HorizontalSpeed(const DirectX::XMFLOAT3& v)
+float HorizontalSpeed(const sim::Vec3& v)
 {
     return std::sqrt(v.x * v.x + v.z * v.z);
 }
@@ -34,7 +34,7 @@ void AudioEventState::Reset()
 void AudioEventState::ResetPlayer(uint8_t playerId)
 {
     if (playerId >= MAX_PLAYERS) return;
-    prev[playerId]          = NetPlayerState{};
+    prev[playerId]          = AudioPlayerView{};
     valid[playerId]         = false;
     footstepPhase[playerId] = 0.0;
 }
@@ -50,11 +50,21 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
         else if (dropped < 0xFF) ++dropped;
     };
 
-    // Stale snapshot: freeze dt rather than return early. Only the footstep
-    // metronome integrates time; everything else is delta-based and resumes
-    // with no re-priming when the stream does.
-    if (!st.tickPrimed || snap.tickId != st.lastTickId) {
-        st.lastTickId   = snap.tickId;
+    // -------------------------------------------------------------------------
+    // Staleness.  The caller re-derives from the newest snapshot every frame,
+    // and "a snapshot arrived at some point this session" is not the same claim
+    // as "this snapshot is current".  On an ENet stall or drop the same
+    // snapshot is handed in frame after frame; the delta-based signals are
+    // inert then (nothing changed, so no edge and no counter delta), but the
+    // footstep metronome integrates real frame time against a frozen velocity
+    // and would keep a stalled runner's steps going forever.
+    //
+    // Freezing dt rather than returning early is deliberate: it neutralises the
+    // one time-integrating signal and leaves everything else untouched, so the
+    // instant the stream resumes the normal delta path picks up where it left
+    // off with no re-priming and no special case.
+    if (!st.tickPrimed || snap.serverTick != st.lastTickId) {
+        st.lastTickId   = snap.serverTick;
         st.tickPrimed   = true;
         st.staleSeconds = 0.0;
     } else {
@@ -64,9 +74,13 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
 
     bool seen[MAX_PLAYERS] = {};
 
-    // The local player's shots and reloads play from the prediction path;
-    // replaying them from the snapshot an RTT later would double them.
-    auto derivePlayer = [&](uint8_t pid, const NetPlayerState& cur, bool isLocal) {
+    // -------------------------------------------------------------------------
+    // Per-player derivation.  The local player is handled by the same code with
+    // one carve-out: their shots, reloads, jumps and landings are played from
+    // the predicted step events the instant the tick runs, so replaying them
+    // from the snapshot one RTT later would double every one.
+    // -------------------------------------------------------------------------
+    auto derivePlayer = [&](uint8_t pid, const AudioPlayerView& cur, bool isLocal) {
         if (pid >= MAX_PLAYERS) return;
         seen[pid] = true;
 
@@ -79,7 +93,7 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
             return;
         }
 
-        const NetPlayerState& pv = st.prev[pid];
+        const AudioPlayerView& pv = st.prev[pid];
 
         if (!isLocal) {
             const uint16_t shots = CounterDelta(pv.fireCounter, cur.fireCounter);
@@ -91,28 +105,32 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
                 for (uint16_t i = 0; i < play; ++i) push(SoundId::WeaponFire, emitId);
             }
 
-            if (Rise(pv.stateFlags, cur.stateFlags, NetStateFlags::IS_RELOADING)) {
-                push((cur.stateFlags & NetStateFlags::IS_RELOAD_EMPTY)
+            if (Rise(pv.flags, cur.flags, NetStateFlags::IS_RELOADING)) {
+                push((cur.flags & NetStateFlags::IS_RELOAD_EMPTY)
                          ? SoundId::WeaponReloadEmpty : SoundId::WeaponReload,
                      emitId);
             }
         }
 
-        if (Rise(pv.stateFlags, cur.stateFlags, NetStateFlags::IS_JUMPING))
-            push(SoundId::JumpStart, emitId);
+        if (!isLocal) {
+            if (Rise(pv.flags, cur.flags, NetStateFlags::IS_JUMPING))
+                push(SoundId::JumpStart, emitId);
 
-        if (Rise(pv.stateFlags, cur.stateFlags, NetStateFlags::IS_GROUNDED))
-            push(SoundId::JumpLand, emitId);
+            if (Rise(pv.flags, cur.flags, NetStateFlags::IS_GROUNDED))
+                push(SoundId::JumpLand, emitId);
+        }
 
         if (cur.health < pv.health)
             push(SoundId::TakeDamage, emitId);
 
-        if (Rise(pv.stateFlags, cur.stateFlags, NetStateFlags::IS_DEAD))
+        if (Rise(pv.flags, cur.flags, NetStateFlags::IS_DEAD))
             push(SoundId::Death, emitId);
 
-        // Footstep metronome paced by horizontal speed.
-        const bool grounded = (cur.stateFlags & NetStateFlags::IS_GROUNDED) != 0;
-        const bool dead     = (cur.stateFlags & NetStateFlags::IS_DEAD) != 0;
+        // Footsteps: a metronome per player, paced by horizontal speed.  Phase
+        // is held rather than reset so a player who stops and starts does not
+        // get a step on every keypress.
+        const bool grounded = (cur.flags & NetStateFlags::IS_GROUNDED) != 0;
+        const bool dead     = (cur.flags & NetStateFlags::IS_DEAD) != 0;
         const float speed   = HorizontalSpeed(cur.velocity);
 
         if (grounded && !dead && speed >= AudioEventConfig::FOOTSTEP_SPEED_MIN) {
@@ -131,10 +149,24 @@ uint8_t AudioEvents_Derive(AudioEventState& st, const Snapshot& snap,
         st.prev[pid] = cur;
     };
 
-    derivePlayer(snap.localPlayerId, snap.localPlayer, true);
+    {
+        AudioPlayerView local;
+        local.velocity    = snap.local.velocity;
+        local.flags       = snap.local.flags;
+        local.health      = snap.local.health;
+        local.fireCounter = snap.local.fireCounter;
+        derivePlayer(snap.localPlayerId, local, true);
+    }
 
-    for (uint8_t i = 0; i < snap.remotePlayerCount && i < MAX_PLAYERS - 1; ++i)
-        derivePlayer(snap.remotePlayers[i].playerId, snap.remotePlayers[i].state, false);
+    for (uint8_t i = 0; i < snap.remoteCount && i < MAX_PLAYERS - 1; ++i) {
+        const RemotePlayerState& r = snap.remotes[i];
+        AudioPlayerView view;
+        view.velocity    = r.velocity;
+        view.flags       = r.flags;
+        view.health      = r.health;
+        view.fireCounter = r.fireCounter;
+        derivePlayer(r.playerId, view, false);
+    }
 
     // A slot absent from this snapshot has left. Invalidate it so a new occupant
     // primes fresh instead of diffing against the previous player's counters.

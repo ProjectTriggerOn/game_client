@@ -1,7 +1,6 @@
 #ifndef GAME_H
 #define GAME_H
 #include "mouse.h"
-#include "collision_world.h"
 
 class PlayerFps; // local player lives in game.cpp's anonymous namespace
 
@@ -38,34 +37,23 @@ bool Game_WantsUICursor();
 // InputProducer (zero input otherwise) and the HUD data push.
 bool Game_IsGameplayActive();
 
-// True while the server has the world frozen: the pre-match countdown or the
-// result screen, not the warm-up while waiting for players. InputProducer then
-// sends neutral movement/buttons so prediction stays in step with a server
-// that is ignoring them.
-bool Game_IsMatchFrozen();
-
-const char* Game_GetCorrectionMode();
-float Game_GetCorrectionError();
-
-// For MockServer initialization.
-CollisionWorld* Game_GetCollisionWorld();
-
-// g_PlayerFps has internal linkage in game.cpp; other TUs go through this.
+// Local-player accessor. g_PlayerFps itself lives in game.cpp's anonymous
+// namespace (internal linkage), so cross-TU consumers go through this.
 PlayerFps* Game_GetLocalPlayer();
 
-// Stamps cmd.tickId in the same domain as PlayerFps::m_InputHistory so the
-// server's lastProcessedInputTick ack can be looked up.
+// Newest tick the local prediction has stepped (debug readout).
 uint32_t Game_GetClientTick();
 
-// True while the local player's gameplay input is locked (dead, or during the
-// short respawn fade). InputProducer sends neutral movement/buttons when set.
+// True during the short respawn fade: the input sampler sends neutral
+// movement/buttons while it is set.
 bool Game_IsPlayerInputLocked();
 
-// Fractional server tick the local player is currently viewing (the interp-
-// delayed remote render time mapped into tick space). outTick == 0 means
-// "no data yet" and the server must not rewind. Stamped into
-// InputCmd.viewTick / viewTickFrac for lag compensation.
+// This frame's remote render tick from InterpClock::Advance, split into whole
+// tick and fraction. Stamped into every command as viewTick/viewFrac for lag
+// compensation. outTick == 0 means "no data yet" - the server must not rewind.
 void Game_GetViewTick(uint32_t& outTick, float& outFrac);
+// The same render tick as one double (debug readout); 0 before any data.
+double Game_GetRenderTick();
 
 // Debug readout: how many audio events the last snapshot derivation produced.
 int Game_LastAudioEventCount();

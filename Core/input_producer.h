@@ -1,55 +1,26 @@
 #pragma once
-// Turns this frame's keyboard and mouse state into the InputCmd sent through
-// INetwork.
+//=============================================================================
+// input_producer.h
+//
+// Samples this frame's gameplay input. PlayerFps latches the sample into its
+// net::CommandBuilder, which builds one command per 64 Hz predicted tick; the
+// sample itself is never sent.
+//
+// Data Flow:
+//   KeyLogger/MSLogger -> InputProducer::Sample -> CommandBuilder::Latch
+//     -> LocalPrediction (one InputCmd per tick) -> INetwork::SendInputPacket
+//=============================================================================
 
-#include "net_common.h"
-
-class INetwork;
+#include "command_builder.h"
 
 class InputProducer
 {
 public:
-    InputProducer();
-    ~InputProducer() = default;
-
-    void Initialize(INetwork* pNetwork);
-    void Finalize();
-
-    // Every render frame. Samples every frame but sends at a fixed rate so a
-    // high-fps client can't flood the server. deltaTime in seconds.
-    void Update(double deltaTime);
-
-    // This frame's command, for client-side prediction.
-    const InputCmd& GetLastInputCmd() const { return m_LastCmd; }
-
-    // The sticky jump clears once the server state shows the player airborne.
-    void SetLastServerState(const NetPlayerState& state) { m_LastServerState = state; m_HasServerState = true; }
-
-private:
-    void SampleInput();
-
-    InputCmd BuildInputCmd() const;
-
-private:
-    INetwork* m_pNetwork;
-    
-    uint32_t m_SentCount;       // debug log only
-    
-    float m_MoveAxisX;          // -1 to 1 (A/D)
-    float m_MoveAxisY;          // -1 to 1 (S/W)
-    float m_Yaw;                // radians
-    float m_Pitch;              // radians
-    uint32_t m_Buttons;         // InputButtons
-
-    double m_SendAccumulator;   // seconds toward the next send
-    uint32_t m_PendingEdges;    // one-shot edges since the last send, so throttling can't drop one
-
-    bool m_JumpPending;         // held until the server has processed the jump
-
-    InputCmd m_LastCmd;         // built every frame, not only on send frames
-
-    NetPlayerState m_LastServerState;
-    bool m_HasServerState;
+    // Neutral (no movement, no buttons, angles kept) while the player is not
+    // in live gameplay: paused or in a menu, behind the scene-transition
+    // curtain, or during the respawn fade. A frozen match phase is NOT neutral:
+    // the server ignores movement then, but the commands still carry the aim.
+    net::FrameInput Sample() const;
 };
 
 // Set in main.cpp.

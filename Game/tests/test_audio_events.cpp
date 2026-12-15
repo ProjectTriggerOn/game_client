@@ -1,5 +1,7 @@
-// Standalone unit test for audio_events.h (not in the vcxproj):
-//   cl /nologo /std:c++17 /EHsc /W4 /I . /I Audio ^
+//=============================================================================
+// test_audio_events.cpp — standalone unit test for audio_events.h.
+// NOT in the vcxproj.  Follows the Game/tests/ standalone convention:
+//   cl /nologo /std:c++17 /EHsc /W4 /I . /I Audio /I Shared ^
 //      Game\tests\test_audio_events.cpp Audio\audio_events.cpp ^
 //      /Fe:_test_audio_events.exe && _test_audio_events.exe
 // Run from the repo root inside a vcvars64 shell. Needs no audio device.
@@ -21,19 +23,18 @@ Snapshot MakeSnapshot()
 {
     Snapshot s{};
     s.localPlayerId = LOCAL_ID;
-    s.localPlayer.health     = 100;
-    s.localPlayer.stateFlags = NetStateFlags::IS_GROUNDED;
-    s.localPlayer.hitByPlayerId = 0xFF;
+    s.hitByPlayerId = 0xFF;
+    s.local.health = 100;
+    s.local.flags  = NetStateFlags::IS_GROUNDED;
 
-    s.remotePlayerCount = 1;
-    s.remotePlayers[0].playerId = BOT_ID;
-    s.remotePlayers[0].state.health     = 100;
-    s.remotePlayers[0].state.stateFlags = NetStateFlags::IS_GROUNDED;
-    s.remotePlayers[0].state.hitByPlayerId = 0xFF;
+    s.remoteCount = 1;
+    s.remotes[0].playerId = BOT_ID;
+    s.remotes[0].health   = 100;
+    s.remotes[0].flags    = NetStateFlags::IS_GROUNDED;
     return s;
 }
 
-NetPlayerState& Bot(Snapshot& s) { return s.remotePlayers[0].state; }
+RemotePlayerState& Bot(Snapshot& s) { return s.remotes[0]; }
 
 int CountOf(const AudioEvent* ev, uint8_t n, SoundId id)
 {
@@ -42,12 +43,15 @@ int CountOf(const AudioEvent* ev, uint8_t n, SoundId id)
     return c;
 }
 
-// Feed one fresh snapshot. The tick bump matters: an unchanged tickId means
-// "no new snapshot", and time stops advancing once that passes
-// SNAPSHOT_STALE_SECONDS. The stall test calls AudioEvents_Derive directly.
+// Feed one FRESH snapshot and return the events it produced.  The tick bump
+// matters: the derivation treats an unchanged serverTick as "no new snapshot
+// arrived" and stops advancing time once the gap passes
+// SNAPSHOT_STALE_SECONDS, so a test that wants a live stream has to look like
+// one.  The stall test below calls AudioEvents_Derive directly to get the
+// frozen-snapshot behaviour on purpose.
 uint8_t Step(AudioEventState& st, Snapshot& s, double dt, AudioEvent* out)
 {
-    ++s.tickId;
+    ++s.serverTick;
     return AudioEvents_Derive(st, s, dt, out, 32);
 }
 
@@ -62,7 +66,7 @@ int main()
         AudioEventState st{};
         Snapshot s = MakeSnapshot();
         Bot(s).fireCounter = 7;
-        Bot(s).stateFlags |= NetStateFlags::IS_RELOADING;
+        Bot(s).flags |= NetStateFlags::IS_RELOADING;
         const uint8_t n = Step(st, s, 0.016, ev);
         CHECK(n == 0, "first snapshot must not emit anything (no previous state)");
     }
@@ -106,16 +110,16 @@ int main()
         Snapshot s = MakeSnapshot();
         Step(st, s, 0.016, ev);
 
-        Bot(s).stateFlags |= NetStateFlags::IS_RELOADING;
+        Bot(s).flags |= NetStateFlags::IS_RELOADING;
         uint8_t n = Step(st, s, 0.016, ev);
         CHECK(CountOf(ev, n, SoundId::WeaponReload) == 1, "reload fires once on the rising edge");
 
         n = Step(st, s, 0.016, ev);      // still reloading
         CHECK(CountOf(ev, n, SoundId::WeaponReload) == 0, "held reload must not retrigger");
 
-        Bot(s).stateFlags &= ~NetStateFlags::IS_RELOADING;
+        Bot(s).flags &= ~NetStateFlags::IS_RELOADING;
         Step(st, s, 0.016, ev);
-        Bot(s).stateFlags |= NetStateFlags::IS_RELOADING | NetStateFlags::IS_RELOAD_EMPTY;
+        Bot(s).flags |= NetStateFlags::IS_RELOADING | NetStateFlags::IS_RELOAD_EMPTY;
         n = Step(st, s, 0.016, ev);
         CHECK(CountOf(ev, n, SoundId::WeaponReloadEmpty) == 1, "IS_RELOAD_EMPTY selects the empty reload");
         CHECK(CountOf(ev, n, SoundId::WeaponReload) == 0,      "and not the normal one");
@@ -127,13 +131,13 @@ int main()
         Snapshot s = MakeSnapshot();
         Step(st, s, 0.016, ev);
 
-        Bot(s).stateFlags |=  NetStateFlags::IS_JUMPING;
-        Bot(s).stateFlags &= ~NetStateFlags::IS_GROUNDED;
+        Bot(s).flags |=  NetStateFlags::IS_JUMPING;
+        Bot(s).flags &= ~NetStateFlags::IS_GROUNDED;
         uint8_t n = Step(st, s, 0.016, ev);
         CHECK(CountOf(ev, n, SoundId::JumpStart) == 1, "jump fires on the rising edge");
 
-        Bot(s).stateFlags &= ~NetStateFlags::IS_JUMPING;
-        Bot(s).stateFlags |=  NetStateFlags::IS_GROUNDED;
+        Bot(s).flags &= ~NetStateFlags::IS_JUMPING;
+        Bot(s).flags |=  NetStateFlags::IS_GROUNDED;
         n = Step(st, s, 0.016, ev);
         CHECK(CountOf(ev, n, SoundId::JumpLand) == 1, "land fires when grounded goes true again");
     }
@@ -144,16 +148,16 @@ int main()
         Snapshot s = MakeSnapshot();
         Step(st, s, 0.016, ev);
 
-        s.localPlayer.health = 70;
+        s.local.health = 70;
         uint8_t n = Step(st, s, 0.016, ev);
         CHECK(CountOf(ev, n, SoundId::TakeDamage) == 1, "local health drop plays take-damage");
         CHECK(ev[0].playerId == AUDIO_EVENT_LOCAL,      "local damage is not spatialised");
 
-        s.localPlayer.health = 100;      // respawn heal
+        s.local.health = 100;      // respawn heal
         n = Step(st, s, 0.016, ev);
         CHECK(CountOf(ev, n, SoundId::TakeDamage) == 0, "healing must not play take-damage");
 
-        Bot(s).stateFlags |= NetStateFlags::IS_DEAD;
+        Bot(s).flags |= NetStateFlags::IS_DEAD;
         n = Step(st, s, 0.016, ev);
         CHECK(CountOf(ev, n, SoundId::Death) == 1, "death fires on the rising edge");
     }
@@ -165,11 +169,29 @@ int main()
         Snapshot s = MakeSnapshot();
         Step(st, s, 0.016, ev);
 
-        s.localPlayer.fireCounter = 1;
-        s.localPlayer.stateFlags |= NetStateFlags::IS_RELOADING;
+        s.local.fireCounter = 1;
+        s.local.flags |= NetStateFlags::IS_RELOADING;
         const uint8_t n = Step(st, s, 0.016, ev);
         CHECK(CountOf(ev, n, SoundId::WeaponFire) == 0,   "local shots must not come from the snapshot");
         CHECK(CountOf(ev, n, SoundId::WeaponReload) == 0, "local reloads must not come from the snapshot");
+    }
+
+    // --- the local player's own jump and land come from prediction (the step
+    //     events, the tick they happen), never from the snapshot
+    {
+        AudioEventState st{};
+        Snapshot s = MakeSnapshot();
+        Step(st, s, 0.016, ev);
+
+        s.local.flags |=  NetStateFlags::IS_JUMPING;
+        s.local.flags &= ~NetStateFlags::IS_GROUNDED;
+        uint8_t n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::JumpStart) == 0, "local jumps must not come from the snapshot");
+
+        s.local.flags &= ~NetStateFlags::IS_JUMPING;
+        s.local.flags |=  NetStateFlags::IS_GROUNDED;
+        n = Step(st, s, 0.016, ev);
+        CHECK(CountOf(ev, n, SoundId::JumpLand) == 0, "local landings must not come from the snapshot");
     }
 
     // --- a slot that goes away and comes back must not fire stale edges
@@ -179,7 +201,7 @@ int main()
         Bot(s).fireCounter = 50;
         Step(st, s, 0.016, ev);
 
-        s.remotePlayerCount = 0;                  // bot disconnects
+        s.remoteCount = 0;                  // bot disconnects
         Step(st, s, 0.016, ev);
 
         s = MakeSnapshot();                       // a different player reuses the slot
@@ -195,17 +217,19 @@ int main()
         Snapshot s = MakeSnapshot();
         Step(st, s, 0.016, ev);
 
-        // 8.0 m/s is the server's MAX_RUN_SPEED (Network/mock_server.cpp).
-        Bot(s).velocity = DirectX::XMFLOAT3(8.0f, 0.0f, 0.0f);   // running
+        // 8.0 m/s is the sim's PhysicsConfig::MAX_RUN_SPEED (Shared/sim_config.h).
+        Bot(s).velocity = sim::Vec3{8.0f, 0.0f, 0.0f};   // running
         int steps = 0;
         for (int i = 0; i < 100; ++i) steps += CountOf(ev, Step(st, s, 0.016, ev), SoundId::Footstep);
         // 100 * 16ms = 1.6s at the run interval
         const int expected = (int)(1.6 / AudioEventConfig::FOOTSTEP_INTERVAL_RUN);
         CHECK(steps >= expected - 1 && steps <= expected + 1, "run footsteps are paced by the run interval");
 
-        // 5.0 m/s is the server's MAX_WALK_SPEED; the walk cadence must be
-        // reachable at exactly that speed.
-        Bot(s).velocity = DirectX::XMFLOAT3(5.0f, 0.0f, 0.0f);   // walking
+        // 5.0 m/s is the server's MAX_WALK_SPEED.  The walk cadence has to be
+        // REACHABLE at exactly that speed: the run threshold used to sit on
+        // 5.0, so a plainly walking player got the run cadence and the walk
+        // interval could never be selected at all.
+        Bot(s).velocity = sim::Vec3{5.0f, 0.0f, 0.0f};   // walking
         int walkSteps = 0;
         for (int i = 0; i < 100; ++i) walkSteps += CountOf(ev, Step(st, s, 0.016, ev), SoundId::Footstep);
         const int expectedWalk = (int)(1.6 / AudioEventConfig::FOOTSTEP_INTERVAL_WALK);
@@ -214,13 +238,13 @@ int main()
         CHECK(AudioEventConfig::FOOTSTEP_SPEED_RUN > 5.0f && AudioEventConfig::FOOTSTEP_SPEED_RUN < 8.0f,
               "the run threshold must sit strictly between the server's walk and run speeds");
 
-        Bot(s).stateFlags &= ~NetStateFlags::IS_GROUNDED;
+        Bot(s).flags &= ~NetStateFlags::IS_GROUNDED;
         int airborne = 0;
         for (int i = 0; i < 60; ++i) airborne += CountOf(ev, Step(st, s, 0.016, ev), SoundId::Footstep);
         CHECK(airborne == 0, "no footsteps while airborne");
 
-        Bot(s).stateFlags |= NetStateFlags::IS_GROUNDED;
-        Bot(s).velocity = DirectX::XMFLOAT3(0.1f, 0.0f, 0.0f);   // below the threshold
+        Bot(s).flags |= NetStateFlags::IS_GROUNDED;
+        Bot(s).velocity = sim::Vec3{0.1f, 0.0f, 0.0f};   // below the threshold
         int idle = 0;
         for (int i = 0; i < 60; ++i) idle += CountOf(ev, Step(st, s, 0.016, ev), SoundId::Footstep);
         CHECK(idle == 0, "no footsteps below the minimum speed");
@@ -301,10 +325,11 @@ int main()
         Snapshot s = MakeSnapshot();
         Step(st, s, 0.016, ev);
 
-        Bot(s).velocity = DirectX::XMFLOAT3(8.0f, 0.0f, 0.0f);
+        Bot(s).velocity = sim::Vec3{8.0f, 0.0f, 0.0f};
         for (int i = 0; i < 10; ++i) Step(st, s, 0.016, ev);   // 160ms of live stream
 
-        // Stalled stream: re-derive from the same snapshot so tickId stays put.
+        // The stream stalls: the caller keeps re-deriving from the SAME
+        // snapshot every frame.  Call Derive directly so the serverTick stays put.
         int early = 0;
         for (int i = 0; i < 40; ++i)      // 0.64s - crosses SNAPSHOT_STALE_SECONDS
             early += CountOf(ev, AudioEvents_Derive(st, s, 0.016, ev, 32), SoundId::Footstep);
@@ -328,9 +353,9 @@ int main()
         Step(st, s, 0.016, ev);
 
         // Three simultaneous bot events, one slot to write them into.
-        ++s.tickId;
-        Bot(s).stateFlags |= NetStateFlags::IS_JUMPING;
-        Bot(s).stateFlags |= NetStateFlags::IS_DEAD;
+        ++s.serverTick;
+        Bot(s).flags |= NetStateFlags::IS_JUMPING;
+        Bot(s).flags |= NetStateFlags::IS_DEAD;
         Bot(s).health = 50;
 
         uint8_t dropped = 0xAA;

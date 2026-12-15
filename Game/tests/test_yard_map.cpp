@@ -3,7 +3,7 @@
 // Not part of TriggerOn.vcxproj (it defines its own main). Build and run from
 // the repo root, after tools/yard_convert.cpp has produced the map:
 //
-//   cl /nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I Game
+//   cl /nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I Game /I Shared
 //      Game\tests\test_yard_map.cpp /Fe:_test_yard_map.exe
 //   _test_yard_map.exe
 //

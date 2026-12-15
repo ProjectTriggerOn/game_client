@@ -5,14 +5,17 @@
 using namespace DirectX;
 
 RemotePlayerStateMachine::RemotePlayerStateMachine()
-    : m_PlayerState(RemotePlayerState::IDLE)
+    : m_PlayerState(RemoteMoveState::IDLE)
     , m_WeaponState(RemoteWeaponState::NONE)
     , m_MoveDirection(RemoteMoveDirection::NONE)
     , m_AccumulatedTime(0.0f)
 {
 }
 
-void RemotePlayerStateMachine::SetPlayerState(RemotePlayerState state)
+//-----------------------------------------------------------------------------
+// SetPlayerState
+//-----------------------------------------------------------------------------
+void RemotePlayerStateMachine::SetPlayerState(RemoteMoveState state)
 {
     m_PlayerState = state;
 }
@@ -42,26 +45,26 @@ void RemotePlayerStateMachine::DeriveStateFromVelocity(float velX, float velZ, f
     {
         if (velY > 0.5f)
         {
-            m_PlayerState = RemotePlayerState::JUMPING;
+            m_PlayerState = RemoteMoveState::JUMPING;
         }
         else
         {
-            m_PlayerState = RemotePlayerState::FALLING;
+            m_PlayerState = RemoteMoveState::FALLING;
         }
     }
     else
     {
         if (horizontalSpeed < IDLE_THRESHOLD)
         {
-            m_PlayerState = RemotePlayerState::IDLE;
+            m_PlayerState = RemoteMoveState::IDLE;
         }
         else if (horizontalSpeed < RUN_THRESHOLD)
         {
-            m_PlayerState = RemotePlayerState::WALKING;
+            m_PlayerState = RemoteMoveState::WALKING;
         }
         else
         {
-            m_PlayerState = RemotePlayerState::RUNNING;
+            m_PlayerState = RemoteMoveState::RUNNING;
         }
     }
 }
@@ -117,11 +120,11 @@ void RemotePlayerStateMachine::Update(double elapsed_time, Animator* animator)
     
     switch (m_PlayerState)
     {
-    case RemotePlayerState::IDLE:
+    case RemoteMoveState::IDLE:
         animationIndex = ANI_IDLE;
         break;
         
-    case RemotePlayerState::WALKING:
+    case RemoteMoveState::WALKING:
         switch (m_MoveDirection)
         {
         case RemoteMoveDirection::FORWARD:        animationIndex = ANI_WALK_FORWARD; break;
@@ -136,7 +139,7 @@ void RemotePlayerStateMachine::Update(double elapsed_time, Animator* animator)
         }
         break;
         
-    case RemotePlayerState::RUNNING:
+    case RemoteMoveState::RUNNING:
         switch (m_MoveDirection)
         {
         case RemoteMoveDirection::FORWARD:        animationIndex = ANI_RUN_FORWARD; break;
@@ -151,12 +154,12 @@ void RemotePlayerStateMachine::Update(double elapsed_time, Animator* animator)
         }
         break;
         
-    case RemotePlayerState::JUMPING:
+    case RemoteMoveState::JUMPING:
         animationIndex = ANI_JUMP_LOOP;
         isLoopAnimation = true;
         break;
         
-    case RemotePlayerState::FALLING:
+    case RemoteMoveState::FALLING:
         animationIndex = ANI_JUMP_LAND;
         isLoopAnimation = false;
         break;
@@ -219,11 +222,11 @@ std::string RemotePlayerStateMachine::GetPlayerStateString() const
 {
     switch (m_PlayerState)
     {
-    case RemotePlayerState::IDLE: return "IDLE";
-    case RemotePlayerState::WALKING: return "WALKING";
-    case RemotePlayerState::RUNNING: return "RUNNING";
-    case RemotePlayerState::JUMPING: return "JUMPING";
-    case RemotePlayerState::FALLING: return "FALLING";
+    case RemoteMoveState::IDLE: return "IDLE";
+    case RemoteMoveState::WALKING: return "WALKING";
+    case RemoteMoveState::RUNNING: return "RUNNING";
+    case RemoteMoveState::JUMPING: return "JUMPING";
+    case RemoteMoveState::FALLING: return "FALLING";
     default: return "UNKNOWN";
     }
 }

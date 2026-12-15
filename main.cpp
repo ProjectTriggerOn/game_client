@@ -41,7 +41,6 @@
 #include "shader_field.h"
 #include "shader_infinite.h"
 
-#include "mock_server.h"
 #include "mock_network.h"
 #include "enet_client_network.h"
 #include "input_producer.h"
@@ -69,9 +68,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 // Frame-cap target time (seconds/frame); 0 = uncapped. Driven by display.max_fps.
 static double g_TargetFrameTime = 0.0;
 
-// Non-null only in mock mode (debug visualization).
-MockServer* g_pMockServer = nullptr;
-
+// Global network interface pointer (used by game.cpp etc.)
 INetwork* g_pNetwork = nullptr;
 #if defined(_DEBUG)
 ENetClientNetwork* g_pFloodNet = nullptr;   // flood debug target (used by ui_bridge.cpp)
@@ -230,7 +227,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	g_NetworkMode = Config::GetInstance().GetString("network", "mode", "mock");
 
 	static MockNetwork g_MockNetwork;
-	static MockServer g_MockServer;
 	static ENetClientNetwork g_ENetNetwork;
 
 	if (g_NetworkMode == "local" || g_NetworkMode == "remote")
@@ -250,20 +246,13 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 #if defined(_DEBUG)
 		g_pFloodNet = &g_ENetNetwork;
 #endif
-		g_pMockServer = nullptr;
 	}
 	else
 	{
-		// Colliders must exist before the mock server starts. Game_Initialize
-		// also registers them, but only on game-scene entry; booting into another
-		// scene would otherwise let the server drop the player through an empty
-		// world. Idempotent.
-		Map_RegisterColliders(*Game_GetCollisionWorld());
-
+		// Mock mode (default): the real GameServer runs in-process with
+		// scripted bots (Network/mock_host.h), simulating the map loaded above.
 		g_MockNetwork.Initialize();
-		g_MockServer.Initialize(&g_MockNetwork, Game_GetCollisionWorld());
 		g_pNetwork = &g_MockNetwork;
-		g_pMockServer = &g_MockServer;
 	}
 
 	// Booting straight into the game scene skips the PLAY button that joins.
@@ -272,8 +261,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 		g_pNetwork->BeginJoinSession();
 	}
 
+	// Input sampler: PlayerFps samples it once per frame (no update of its own).
 	static InputProducer g_InputProducer;
-	g_InputProducer.Initialize(g_pNetwork);
 	extern InputProducer* g_pInputProducer;
 	g_pInputProducer = &g_InputProducer;
 
@@ -359,7 +348,41 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			KeyLogger_Update();
 			MSLogger_Update();
 
-			// Every scene, every frame.
+			// Network before the scene (C3 frame order): this frame's snapshots
+			// are in the queue when Game_Update drains them, and the local
+			// player samples, predicts and sends in the same Scene_Update, so
+			// input is never a frame late.
+			//
+			// The mock simulation only runs in the game scene: typing WASD into
+			// a UI text field (ui_test) must not drive anything, and the mock
+			// world stays frozen elsewhere. ENet PollEvents always runs to keep
+			// the connection alive.
+			const bool inGameScene = (Scene_GetCurrent() == SCENE_GAME);
+#if defined(_DEBUG)
+			// F8 toggles the flood debug panel. The panel is Modal while open
+			// (UIPolicy_Apply); the flood itself runs in the background.
+			if (inGameScene && KeyLogger_IsTrigger(KK_F8))
+			{
+				g_FloodPanelOpen = !g_FloodPanelOpen;
+				UI::SetFloodPanelVisible(g_FloodPanelOpen);
+			}
+#endif
+
+			if (g_NetworkMode == "local" || g_NetworkMode == "remote")
+			{
+				g_ENetNetwork.PollEvents();
+#if defined(_DEBUG)
+				g_ENetNetwork.DriveFloodDebug(elapsed_time);   // flood debug mode (background)
+#endif
+			}
+			else if (inGameScene)
+			{
+				g_MockNetwork.Update(elapsed_time);
+			}
+
+			// UI input: drain UI_InputQueue and dispatch to Ultralight per
+			// InteractiveLevel. Runs every frame in all scenes.
+			// (F1/F2 page-preview shortcuts live in SCENE_UI_TEST's UITest_Update)
 			UI::ProcessInput();
 
 			// Before Scene_Update, so last frame's finished one-shots don't count
@@ -382,36 +405,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			// Scene_Update so this frame's state changes are seen.
 			MousePolicy_Apply();
 			UIPolicy_Apply();
-
-			// Input sampling and the mock simulation run only in the game scene, so
-			// typing into a UI text field elsewhere can't move the player. ENet
-			// PollEvents always runs to keep the connection alive.
-			const bool inGameScene = (Scene_GetCurrent() == SCENE_GAME);
-#if defined(_DEBUG)
-			// The panel is modal while open; the flood itself runs in the background.
-			if (inGameScene && KeyLogger_IsTrigger(KK_F8))
-			{
-				g_FloodPanelOpen = !g_FloodPanelOpen;
-				UI::SetFloodPanelVisible(g_FloodPanelOpen);
-			}
-#endif
-
-			if (inGameScene)
-			{
-				g_InputProducer.Update(elapsed_time);
-			}
-
-			if (g_NetworkMode == "local" || g_NetworkMode == "remote")
-			{
-				g_ENetNetwork.PollEvents();
-#if defined(_DEBUG)
-				g_ENetNetwork.DriveFloodDebug(elapsed_time);
-#endif
-			}
-			else if (inGameScene)
-			{
-				g_MockServer.Update(elapsed_time);
-			}
 
 			Fade_Update(elapsed_time);
 
@@ -475,7 +468,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	}
 	else
 	{
-		g_MockServer.Finalize();
 		g_MockNetwork.Finalize();
 	}
 	g_pNetwork = nullptr;

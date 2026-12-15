@@ -1,15 +1,23 @@
 #pragma once
-// Local fire counter -> raycast against the collision world -> bullet hole
-// decal + spark burst. Owns the decal/particle draw state (depth test on,
-// write off).
+//=============================================================================
+// impact_fx.h — gameplay glue: each locally predicted shot ray -> raycast
+// against the map colliders -> bullet hole decal + spark burst. Also owns the
+// draw ordering (depth test on / write off) for decals and particles.
+//=============================================================================
 #include <DirectXMath.h>
+
+#include "sim_player.h"
 
 void ImpactFx_Initialize();
 void ImpactFx_Finalize();
 
-// Advances particles and turns each new round on the local fire counter into
-// an impact.
+// Call from Game_Update every frame with the frame's elapsed time; advances
+// the particles.
 void ImpactFx_Update(double elapsed_time);
+
+// One locally predicted shot (PredictedStep::shot): decal and sparks where the
+// ray first meets the map.
+void ImpactFx_OnShot(const sim::ShotRay& shot);
 
 // Inject the active camera's view (decided by isDebugCam in Game_Draw) and
 // draw decals + particles. Pair with Direct3D_SetDepthWriteEnable(false).

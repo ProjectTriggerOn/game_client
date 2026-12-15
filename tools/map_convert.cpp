@@ -1,6 +1,6 @@
 // Converts the compile-time MAP_GRID / MAP_COLLIDERS into resource/maps/default.map.
 // Build & run (from game_client/):
-//   g++ -std=c++17 -Wall -Wextra -I Game tools/map_convert.cpp -o map_convert
+//   g++ -std=c++17 -Wall -Wextra -I Game -I Shared tools/map_convert.cpp -o map_convert
 //   ./map_convert            # writes resource/maps/default.map
 #include "map_io.h"
 #include "map_colliders.h"

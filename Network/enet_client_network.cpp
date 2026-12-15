@@ -3,7 +3,7 @@
 #include <enet/enet.h>
 #include <enet/time.h>   // ENET_TIME_GREATER_EQUAL (not pulled in by enet.h)
 #include "enet_client_network.h"
-#include "net_packet.h"
+#include "system_timer.h"
 #include <cstring>
 #include <cstdio>
 #include <queue>
@@ -117,6 +117,11 @@ void ENetClientNetwork::PollEvents()
             break;
 
         case ENET_EVENT_TYPE_DISCONNECT:
+            // The server answers a version mismatch or a full room with a
+            // DisconnectReason code in the event data.
+            m_LastDisconnectReason = event.data;
+            if (m_LastDisconnectReason == DisconnectReason::VERSION_MISMATCH)
+                printf("[NET] server rejected protocol v%u - version mismatch\n", PROTOCOL_VERSION);
             m_IsConnected = false;
             m_pServerPeer = nullptr;
             // Also how a timed-out connect attempt and a checksum mismatch
@@ -133,20 +138,23 @@ void ENetClientNetwork::PollEvents()
                 if (type == PacketType::SNAPSHOT &&
                     event.packet->dataLength == 1 + sizeof(Snapshot))
                 {
-                    Snapshot snap;
-                    std::memcpy(&snap, event.packet->data + 1, sizeof(Snapshot));
+                    QueuedSnapshot queued;
+                    std::memcpy(&queued.snapshot, event.packet->data + 1, sizeof(Snapshot));
+                    // InterpClock measures arrival jitter, so stamp it here, not
+                    // when the game drains the queue.
+                    queued.recvTime = SystemTimer_GetTime();
 
                     // The server only broadcasts to joined players, so the
                     // first snapshot is the answer to JOIN_REQUEST.
                     if (m_JoinPhase == JoinPhase::AwaitingWorld)
                         m_JoinPhase = JoinPhase::Idle;
 
-                    std::lock_guard<std::mutex> lock(m_SnapshotMutex);
-                    // Drop the oldest when full: each snapshot is a whole
-                    // world state, so only history is lost.
+                    // Drop the OLDEST when the backlog is full: a snapshot is a
+                    // whole world state, so falling behind should cost history,
+                    // never currency (see MAX_QUEUED_SNAPSHOTS).
                     while (m_SnapshotQueue.size() >= MAX_QUEUED_SNAPSHOTS)
-                        m_SnapshotQueue.pop();
-                    m_SnapshotQueue.push(snap);
+                        m_SnapshotQueue.pop_front();
+                    m_SnapshotQueue.push_back(queued);
                     m_TotalSnapshotsReceived++;
                 }
                 else if (type == PacketType::MAP_INFO &&
@@ -226,13 +234,10 @@ void ENetClientNetwork::LeaveSession()
     m_IsConnected = false;
     m_JoinPhase = JoinPhase::Idle;
 
-    // Leftover snapshots carry the old playerId and the ENDED match; the game
-    // would read them as the next session.
-    {
-        std::lock_guard<std::mutex> lock(m_SnapshotMutex);
-        std::queue<Snapshot> empty;
-        m_SnapshotQueue.swap(empty);
-    }
+    // Drop snapshots left from the finished session: they carry the old
+    // playerId and the frozen ENDED match, and the game would consume them as
+    // if they described the next one.
+    m_SnapshotQueue.clear();
 }
 
 // Every way into the world (PLAY, NEXT MATCH) runs through here. Only kicks off
@@ -249,7 +254,10 @@ void ENetClientNetwork::BeginJoinSession()
     enet_address_set_host(&address, m_ServerHost.c_str());
     address.port = m_ServerPort;
 
-    m_pServerPeer = enet_host_connect(m_pClient, &address, 2, 0);
+    // The protocol version rides in the connect data; a server on another
+    // version disconnects with DisconnectReason::VERSION_MISMATCH.
+    m_LastDisconnectReason = DisconnectReason::NONE;
+    m_pServerPeer = enet_host_connect(m_pClient, &address, 2, PROTOCOL_VERSION);
     m_JoinPhase = (m_pServerPeer != nullptr) ? JoinPhase::Connecting : JoinPhase::Idle;
     m_JoinDeadlineMs = enet_time_get() + JOIN_TIMEOUT_MS;
 
@@ -257,41 +265,41 @@ void ENetClientNetwork::BeginJoinSession()
     m_TotalSnapshotsReceived = 0;
 }
 
-void ENetClientNetwork::SendInputCmd(const InputCmd& cmd)
+//-----------------------------------------------------------------------------
+// SendInputPacket - one packet per predicted tick, unsequenced on channel 0.
+// Each packet repeats the previous three commands, so a lost one costs nothing,
+// and an old one arriving late is harmless. Flushed at once: waiting for the
+// next PollEvents would add up to a frame of latency to every command.
+//-----------------------------------------------------------------------------
+void ENetClientNetwork::SendInputPacket(const InputPacket& inputPacket)
 {
     if (!m_pServerPeer || !m_IsConnected) return;
 
-    uint8_t buffer[1 + sizeof(InputCmd)];
-    buffer[0] = static_cast<uint8_t>(PacketType::INPUT_CMD);
-    std::memcpy(buffer + 1, &cmd, sizeof(InputCmd));
+    uint8_t buffer[1 + sizeof(InputPacket)];
+    buffer[0] = static_cast<uint8_t>(PacketType::INPUT);
+    std::memcpy(buffer + 1, &inputPacket, sizeof(InputPacket));
 
-    ENetPacket* packet = enet_packet_create(
-        buffer,
-        sizeof(buffer),
-        ENET_PACKET_FLAG_UNSEQUENCED
-    );
+    ENetPacket* packet = enet_packet_create(buffer, sizeof(buffer), ENET_PACKET_FLAG_UNSEQUENCED);
     if (!packet) return;
 
     enet_peer_send(m_pServerPeer, 0, packet);
+    enet_host_flush(m_pClient);
     m_TotalInputsSent++;
 }
 
-bool ENetClientNetwork::ReceiveSnapshot(Snapshot& outSnapshot)
+bool ENetClientNetwork::ReceiveSnapshot(Snapshot& outSnapshot, double& outRecvTime)
 {
-    std::lock_guard<std::mutex> lock(m_SnapshotMutex);
     if (m_SnapshotQueue.empty()) return false;
 
-    outSnapshot = m_SnapshotQueue.front();
-    m_SnapshotQueue.pop();
+    outSnapshot = m_SnapshotQueue.front().snapshot;
+    outRecvTime = m_SnapshotQueue.front().recvTime;
+    m_SnapshotQueue.pop_front();
     return true;
 }
 
-size_t ENetClientNetwork::GetSnapshotQueueSize() const
-{
-    std::lock_guard<std::mutex> lock(m_SnapshotMutex);
-    return m_SnapshotQueue.size();
-}
-
+//-----------------------------------------------------------------------------
+// Network quality stats from ENet peer
+//-----------------------------------------------------------------------------
 uint32_t ENetClientNetwork::GetRTT() const
 {
     if (m_pServerPeer && m_IsConnected)
@@ -349,13 +357,14 @@ void ENetClientNetwork::DriveFloodDebug(double deltaTime)
         {
         case FloodMode::Valid:
         {
-            // A valid zeroed INPUT_CMD (passes the server's NaN gate and reaches
-            // its input queue), unsequenced like the real client, to exercise
-            // the server's token bucket.
-            uint8_t buf[1 + sizeof(InputCmd)];
-            buf[0] = static_cast<uint8_t>(PacketType::INPUT_CMD);
-            InputCmd cmd{};
-            std::memcpy(buf + 1, &cmd, sizeof(InputCmd));
+            // A well-formed INPUT packet (one zeroed, all-finite command), so it
+            // passes the server's decoder and reaches the input queue,
+            // UNSEQUENCED like the real client — exercises L1 (token bucket) / L3.
+            uint8_t buf[1 + sizeof(InputPacket)];
+            buf[0] = static_cast<uint8_t>(PacketType::INPUT);
+            InputPacket input{};
+            input.count = 1;
+            std::memcpy(buf + 1, &input, sizeof(InputPacket));
             packet = enet_packet_create(buf, sizeof(buf), ENET_PACKET_FLAG_UNSEQUENCED);
             break;
         }
@@ -373,7 +382,7 @@ void ENetClientNetwork::DriveFloodDebug(double deltaTime)
             // retransmit backlog. Use a modest rate for this mode.
             uint8_t buf[1500];
             std::memset(buf, 0xAB, sizeof(buf));
-            buf[0] = static_cast<uint8_t>(PacketType::INPUT_CMD);
+            buf[0] = static_cast<uint8_t>(PacketType::INPUT);
             packet = enet_packet_create(buf, sizeof(buf), 0);
             break;
         }
@@ -386,8 +395,3 @@ void ENetClientNetwork::DriveFloodDebug(double deltaTime)
     }
 }
 #endif // _DEBUG
-
-// Server-side half of INetwork: no-ops on the client.
-bool ENetClientNetwork::ReceiveInputCmd(InputCmd&) { return false; }
-size_t ENetClientNetwork::GetInputQueueSize() const { return 0; }
-void ENetClientNetwork::SendSnapshot(const Snapshot&) {}

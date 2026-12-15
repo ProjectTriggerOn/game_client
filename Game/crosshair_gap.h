@@ -2,7 +2,7 @@
 // crosshair), unit-tested by Game/tests/test_crosshair_gap.cpp.
 #pragma once
 
-#include "../Network/recoil_math.h"
+#include "recoil_math.h"
 
 #include <cmath>
 
