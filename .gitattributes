@@ -61,3 +61,6 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+# Shared/ is mirrored byte-for-byte from game_server; keep LF so the sync check passes.
+Shared/** text eol=lf

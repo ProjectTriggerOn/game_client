@@ -1,6 +1,6 @@
 #pragma once
 // Ray/AABB slab intersection with an outward face normal. Pure math so it can
-// be unit-tested standalone. Matches mock_server.cpp's RayAABB: MAX_RANGE 200,
+// be unit-tested standalone. Matches Shared/sim_raycast.h's RayAABB: MAX_RANGE 200,
 // entry parameter only (a ray starting inside reports t=0).
 #include <DirectXMath.h>
 #include "collision.h"

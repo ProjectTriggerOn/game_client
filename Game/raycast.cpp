@@ -5,7 +5,7 @@ using namespace DirectX;
 
 namespace
 {
-	constexpr float MAX_RANGE = 200.0f; // keep in sync with mock_server.cpp RayAABB
+	constexpr float MAX_RANGE = 200.0f; // keep in sync with Shared/sim_raycast.h RayAABB
 }
 
 bool Raycast_AABB(const Ray& ray, const AABB& box, float& outT, XMFLOAT3& outNormal)

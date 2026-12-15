@@ -541,7 +541,7 @@ void PlayerFps::Draw()
 
 	// Arms are attached to the camera: basis at camera position + m_CamRelativePos.
 	
-	XMFLOAT3 camPos = PlayerCamFps_GetPosition(); // Should be Camera position
+	XMFLOAT3 camPos = PlayerCamFps_GetPosition();
 	XMFLOAT3 camFront3 = PlayerCamFps_GetFront();
 	
 	XMVECTOR cPos = XMLoadFloat3(&camPos);

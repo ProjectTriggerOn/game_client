@@ -5,7 +5,7 @@
 // onMatchResult is global rather than tied to onEnter because the C++ push can
 // arrive just before the page is shown. The buttons only call
 // game.returnToTitle / game.nextMatch; the next game entry starts a fresh match
-// (MockServer::ResetSession in mock mode, a reconnect in ENet mode).
+// (a fresh session in mock mode, a reconnect in ENet mode).
 
 (function () {
     function rosterHtml(arr) {

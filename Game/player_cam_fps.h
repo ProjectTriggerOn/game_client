@@ -32,8 +32,8 @@ float PlayerCamFps_GetSensitivity();
 // Stores the absolute recoil offset PlayerFps pushes every frame from
 // RecoilTotalOffsets(pool), the value the server ray-casts through. The camera
 // must not integrate or decay a copy of its own: the pool never decays
-// shotKick, so a camera-side decay sinks the view below the server's aim line
-// (Game/tests/test_recoil_view_sync.cpp). Pitch positive up, radians.
+// shotKick, so a camera-side decay sinks the view below the server's aim line.
+// Pitch positive up, radians.
 void PlayerCamFps_SetPunch(float punchPitch, float punchYaw);
 
 // Reads back the rendered punch (pitch positive up, rad); PlayerFps's debug
