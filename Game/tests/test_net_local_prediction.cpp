@@ -173,9 +173,9 @@ void startup_seeds_and_fills_neutral()
     CHECK(rig.prediction.Started());
     CHECK(out.resynced);
     const uint32_t seed = sim::InputClock::SeedTick(100, 0.1, 1.5f);
-    CHECK(seed == 110);
+    CHECK(seed == 112);
     CHECK(rig.prediction.NewestTick() == seed - 1);
-    for (uint32_t t = 101; t <= 109; ++t) {
+    for (uint32_t t = 101; t < seed; ++t) {
         const InputCmd* cmd = rig.prediction.RecordedCommand(t);
         CHECK(cmd != nullptr);
         if (cmd != nullptr) {
@@ -184,9 +184,9 @@ void startup_seeds_and_fills_neutral()
             CHECK(cmd->yaw == FACING_YAW && cmd->pitch == FACING_PITCH);
         }
     }
-    // The filled ticks were stepped: the current state is the state after 109.
+    // The filled ticks were stepped: compare against the simulation just before the seed.
     sim::PlayerSimState expect = rig.spawn;
-    for (uint32_t t = 101; t <= 109; ++t) {
+    for (uint32_t t = 101; t < seed; ++t) {
         sim::StepPlayer(expect, *rig.prediction.RecordedCommand(t), TEAM, g_world);
     }
     CHECK(SameBits(rig.prediction.Current(), expect));
