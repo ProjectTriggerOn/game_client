@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # --since walks the client history for every assets.lock the pack
+          # has to serve.
+          fetch-depth: 0
 
       # The licensed models, textures and audio live in a private repository.
       # Full history, because assets.lock may name any of its commits.
@@ -32,12 +36,51 @@ jobs:
           path: _assets
           fetch-depth: 0
 
-      - name: Place licensed assets
-        shell: pwsh
-        run: ./_assets/link.ps1 -Client .
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # cook_texture.py decodes images with Pillow.
+      - name: Install Pillow
+        run: python -m pip install pillow==11.1.0
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
+
+      # cook_assets.py compiles the model cooker with cl, which needs the
+      # developer environment (PATH, INCLUDE, LIB) that vcvars64 sets up.
+      - name: Setup MSVC environment
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsRoot  = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsRoot) { throw 'vswhere could not locate a Visual Studio C++ toolchain' }
+          $vcvars = Join-Path $vsRoot 'VC\Auxiliary\Build\vcvars64.bat'
+          if (-not (Test-Path -LiteralPath $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
+          & cmd /c "`"$vcvars`" >nul 2>nul && set" | ForEach-Object {
+            if ($_ -match '^(Path|INCLUDE|LIB|LIBPATH|VCToolsInstallDir|WindowsSdkDir|WindowsSDKVersion|UniversalCRTSdkDir|UCRTVersion)=(.*)$') {
+              Add-Content -Path $env:GITHUB_ENV -Value "$($Matches[1])=$($Matches[2])"
+            }
+          }
+
+      - name: Resolve asset history base
+        shell: pwsh
+        run: |
+          # The pack serves every commit that can read it: the commit that
+          # added Core/asset_files.cpp and everything after it.
+          $since = (git log --diff-filter=A --format=%H --reverse HEAD -- Core/asset_files.cpp | Select-Object -First 1)
+          if (-not $since) { throw 'Cannot find the asset-pak base commit' }
+          Add-Content -Path $env:GITHUB_ENV -Value "ASSET_SINCE=$since"
+          Write-Host "Asset pack covers commits since $since"
+
+      - name: Build asset pak
+        shell: pwsh
+        run: python tools/build_pak.py --assets _assets --output resource\game.pak --cook --since $env:ASSET_SINCE
+
+      - name: Verify asset pak
+        shell: pwsh
+        run: python tools/test_asset_files.py --assets _assets --verify resource\game.pak --since $env:ASSET_SINCE
 
       - name: Build Release
         run: msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
@@ -68,6 +111,25 @@ jobs:
           # Asset tree. Ultralight's engine data is inside it at
           # resource\ultralight\resources (the post-build step mirrors it there).
           Copy-Item resource release\resource -Recurse
+
+          # The pack is the only place licensed files may ship. A loose file
+          # from the private tree would also exist in game_assets at this
+          # commit's lock; anything matching one is a leaked overlay.
+          $lock = (Get-Content assets.lock -TotalCount 1).Trim()
+          $tree = git -C _assets ls-tree -r --name-only $lock
+          if ($LASTEXITCODE -ne 0) { throw "git ls-tree failed for assets.lock $lock" }
+          $privatePaths = @{}
+          foreach ($path in $tree) { $privatePaths[$path.ToLowerInvariant()] = $true }
+          $stageRoot = (Resolve-Path release).Path.TrimEnd('\')
+          $leaked = Get-ChildItem -Recurse -File release\resource | ForEach-Object {
+            $rel = $_.FullName.Substring($stageRoot.Length + 1).Replace('\', '/')
+            if ($privatePaths.ContainsKey($rel.ToLowerInvariant())) { $rel }
+          }
+          if ($leaked) {
+            Write-Host 'Loose files from game_assets would ship:'
+            $leaked | ForEach-Object { Write-Host "  $_" }
+            throw "Release staging contains $($leaked.Count) loose licensed file(s)"
+          }
 
           # Visual C++ 2015-2022 runtime, app-local. The exe is /MT, but the
           # vendored Ultralight and assimp DLLs are /MD and import
@@ -103,9 +165,9 @@ jobs:
             'release\resource\ultralight\resources\cacert.pem',
             'release\resource\ui\index.html',
             'release\resource\shader',
-            # Audio degrades to silence rather than failing, so without this entry
-            # (and audio_catalog.toml above) a mute build would still ship.
-            'release\resource\audio\weapons\fire_001.wav'
+            # Missing assets fall back silently, so without the pack (and
+            # audio_catalog.toml above) a fallback-only build would still ship.
+            'release\resource\game.pak'
           )
           $missing = $required | Where-Object { -not (Test-Path -LiteralPath $_) }
           if ($missing) {
@@ -125,7 +187,9 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: TriggerOn-${{ github.ref_name }}.zip
+          files: |
+            TriggerOn-${{ github.ref_name }}.zip
+            resource/game.pak
           generate_release_notes: true
           # A tag containing '-' (v1.0.0-rc1, v2.0.0-beta) publishes as a
           # pre-release instead of becoming the public "Latest" download.
