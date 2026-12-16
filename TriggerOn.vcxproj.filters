@@ -183,6 +183,9 @@
     <ClCompile Include="Graphics\sky_dome.cpp">
       <Filter>Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Graphics\asset_fallback.cpp">
+      <Filter>Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Graphics\shader_3d_unlit.cpp">
       <Filter>Graphics</Filter>
     </ClCompile>
@@ -399,6 +402,9 @@
       <Filter>Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Graphics\sky_dome.h">
+      <Filter>Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Graphics\asset_fallback.h">
       <Filter>Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Graphics\shader_3d_unlit.h">

@@ -1,12 +1,19 @@
 
 #include "debug_text.h"
 #include "WICTextureLoader11.h"
+#include "asset_fallback.h"
 using namespace DirectX;
 #include <D3Dcompiler.h>
 using namespace Microsoft::WRL;
 
 #pragma comment(lib, "d3dcompiler.lib")
 
+
+namespace
+{
+	// Same 16x16 ASCII grid, for a clone without the licensed atlas.
+	const wchar_t* kFallbackFontTexture = L"resource/fallback/fallback_mono_ascii_512.png";
+}
 
 namespace hal
 {
@@ -34,10 +41,11 @@ namespace hal
 		}
 		else {
 			if (FAILED(CreateWICTextureFromFile(pDevice, pFontTextureFileName, &m_pTexture, &m_pTextureView))) {
-				std::wstring message = L"Failed to load the font texture.\n\n";
-				message += pFontTextureFileName;
-				MessageBoxW(nullptr, message.c_str(), L"Error", MB_OK | MB_ICONERROR);
-				return;
+				if (FAILED(CreateWICTextureFromFile(pDevice, kFallbackFontTexture, &m_pTexture, &m_pTextureView))) {
+					AssetFallback_ReportMissing(pFontTextureFileName, "no fallback atlas either, debug text disabled");
+					return;
+				}
+				AssetFallback_ReportMissing(pFontTextureFileName, "using resource/fallback/fallback_mono_ascii_512.png");
 			}
 
 			m_TextureMap[pFontTextureFileName] = std::make_tuple(m_pTexture, m_pTextureView);
@@ -249,7 +257,8 @@ namespace hal
 
 	void DebugText::Draw()
 	{
-		if( !m_CharacterCount){
+		// No atlas means the constructor stopped before creating the pipeline.
+		if( !m_CharacterCount || !m_pTextureView){
 			return;
 		}
 

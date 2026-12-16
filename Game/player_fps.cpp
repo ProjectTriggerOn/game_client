@@ -418,7 +418,7 @@ void PlayerFps::Update(double elapsed_time)
 			const double fireInterval = 60.0 / m_WeaponRPM;
 			if (m_FireTimer >= fireInterval) {
 				m_FireTimer -= fireInterval;
-				m_Animator->SetSameAniOverlapAllow(true);
+				if (m_Animator) m_Animator->SetSameAniOverlapAllow(true);
 				if (m_Ammo > 0) { ConsumeRound(); }
 				else if (m_AmmoReserve > 0) {
 					// Only reachable if the mag was zeroed outside a shot (e.g. an
@@ -454,7 +454,7 @@ void PlayerFps::Update(double elapsed_time)
 			const double fireInterval = 60.0 / m_WeaponRPM;
 			if (m_FireTimer >= fireInterval) {
 				m_FireTimer -= fireInterval;
-				m_Animator->SetSameAniOverlapAllow(true);
+				if (m_Animator) m_Animator->SetSameAniOverlapAllow(true);
 				if (m_Ammo > 0) { ConsumeRound(); }
 				else if (m_AmmoReserve > 0) {
 					// Only reachable if the mag was zeroed outside a shot (e.g. an

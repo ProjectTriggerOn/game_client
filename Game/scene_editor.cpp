@@ -248,7 +248,7 @@ void SceneEditor_Initialize()
                       0.0f,                   // yaw
                       0.6f);                  // pitch (look down ~34 deg)
 
-    g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg");
+    g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg", L"resource/fallback/stone.png");
 
     if (!editor::EditorMap_Load("resource/maps/default.map", g_Map))
         OutputDebugStringA("[EDITOR] WARNING: failed to load resource/maps/default.map\n");

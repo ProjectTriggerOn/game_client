@@ -1,7 +1,9 @@
 #include "texture.h"
 #include "direct3d.h"
 #include <string>
+#include <vector>
 #include "WICTextureLoader11.h"
+#include "asset_fallback.h"
 using namespace DirectX;
 static constexpr int MAX_TEXTURES = 1024;
 struct Texture
@@ -21,6 +23,48 @@ namespace{
 	
 	ID3D11Device* g_pDevice = nullptr;
 	ID3D11DeviceContext* g_pContext = nullptr;
+
+	// Stands in for every missing texture without a fallback file: loud enough
+	// to spot, but a valid texture so draws need no special case. Each slot that
+	// uses it holds its own reference.
+	ID3D11Texture2D* g_pCheckerTexture = nullptr;
+	ID3D11ShaderResourceView* g_pCheckerView = nullptr;
+	constexpr UINT CHECKER_SIZE = 64;
+	constexpr UINT CHECKER_CELL = 8;
+
+	bool CreateCheckerTexture()
+	{
+		if (g_pCheckerView) return true;
+
+		std::vector<UINT> pixels(CHECKER_SIZE * CHECKER_SIZE);
+		for (UINT y = 0; y < CHECKER_SIZE; ++y) {
+			for (UINT x = 0; x < CHECKER_SIZE; ++x) {
+				const bool odd = (((x / CHECKER_CELL) + (y / CHECKER_CELL)) & 1) != 0;
+				pixels[y * CHECKER_SIZE + x] = odd ? 0xFFFF00FF : 0xFF282828; // magenta / dark grey, RGBA bytes
+			}
+		}
+
+		D3D11_TEXTURE2D_DESC desc{};
+		desc.Width = CHECKER_SIZE;
+		desc.Height = CHECKER_SIZE;
+		desc.MipLevels = 1;
+		desc.ArraySize = 1;
+		desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+		desc.SampleDesc.Count = 1;
+		desc.Usage = D3D11_USAGE_IMMUTABLE;
+		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+		D3D11_SUBRESOURCE_DATA sd{};
+		sd.pSysMem = pixels.data();
+		sd.SysMemPitch = CHECKER_SIZE * sizeof(UINT);
+
+		if (FAILED(g_pDevice->CreateTexture2D(&desc, &sd, &g_pCheckerTexture))) return false;
+		if (FAILED(g_pDevice->CreateShaderResourceView(g_pCheckerTexture, nullptr, &g_pCheckerView))) {
+			SAFE_RELEASE(g_pCheckerTexture);
+			return false;
+		}
+		return true;
+	}
 }
 
 void Texture_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
@@ -37,12 +81,13 @@ void Texture_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 void Texture_Finalize(void)
 {
 	Texture_AllRelease();
+	SAFE_RELEASE(g_pCheckerView);
+	SAFE_RELEASE(g_pCheckerTexture);
 }
 
-int Texture_LoadFromFile(const wchar_t* pFilename)
+int Texture_LoadFromFile(const wchar_t* pFilename, const wchar_t* pFallbackFilename)
 {
 
-	//既に読み込んだファイルはスキップ
 	for (int i = 0; i < MAX_TEXTURES; ++i) {
 		if (g_Textures[i].filename == pFilename) {
 			return i;
@@ -56,12 +101,26 @@ int Texture_LoadFromFile(const wchar_t* pFilename)
 		HRESULT hr;
 		hr = CreateWICTextureFromFile(g_pDevice, g_pContext, pFilename, &g_Textures[i].pTexture, &g_Textures[i].pTextureView);
 
+		// Textures are art, which a public clone may lack, so a failed load
+		// degrades instead of stopping the game. The slot keeps the requested
+		// name, so later loads of it hit the cache and it is logged once.
+		if (FAILED(hr) && pFallbackFilename) {
+			hr = CreateWICTextureFromFile(g_pDevice, g_pContext, pFallbackFilename, &g_Textures[i].pTexture, &g_Textures[i].pTextureView);
+			if (SUCCEEDED(hr)) {
+				std::string detail = "using ";
+				for (const wchar_t* p = pFallbackFilename; *p; ++p) detail += static_cast<char>(*p); // ASCII paths
+				AssetFallback_ReportMissing(pFilename, detail.c_str());
+			}
+		}
+
 		// Check hr before touching the texture: on failure pTexture is null.
 		if (FAILED(hr)) {
-			std::wstring message = L"Failed to load the texture.\n\n";
-			message += pFilename;
-			MessageBoxW(nullptr, message.c_str(), L"Error", MB_OK | MB_ICONERROR);
-			return -1;
+			if (!CreateCheckerTexture()) return -1;
+			AssetFallback_ReportMissing(pFilename, "using the checker texture");
+			g_pCheckerTexture->AddRef();
+			g_pCheckerView->AddRef();
+			g_Textures[i].pTexture = g_pCheckerTexture;
+			g_Textures[i].pTextureView = g_pCheckerView;
 		}
 
 		ID3D11Texture2D* pTexture = (ID3D11Texture2D*)g_Textures[i].pTexture;

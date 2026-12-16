@@ -69,7 +69,7 @@ void Decal_Initialize()
 	// Standalone test build: no renderer, no texture to load.
 	g_BulletHoleTexId = -1;
 #else
-	g_BulletHoleTexId = Texture_LoadFromFile(L"resource/texture/bullet_hole.png");
+	g_BulletHoleTexId = Texture_LoadFromFile(L"resource/texture/bullet_hole.png", L"resource/fallback/bullet_hole.png");
 #endif
 	for (Decal& d : g_Decals) d.active = false;
 	g_DecalCursor = 0;
