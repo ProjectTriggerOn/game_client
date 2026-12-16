@@ -189,6 +189,9 @@
     <ClCompile Include="Graphics\renderer.cpp">
       <Filter>Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Graphics\scene_lighting.cpp">
+      <Filter>Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Graphics\sky_dome.cpp">
       <Filter>Graphics</Filter>
     </ClCompile>
@@ -416,7 +419,13 @@
     <ClInclude Include="Graphics\renderer.h">
       <Filter>Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Graphics\scene_lighting.h">
+      <Filter>Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="Graphics\sky_dome.h">
+      <Filter>Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Graphics\unlit_compensation.h">
       <Filter>Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Graphics\shader_3d_unlit.h">

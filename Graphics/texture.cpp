@@ -7,7 +7,8 @@ static constexpr int MAX_TEXTURES = 1024;
 struct Texture
 {
 	std::wstring filename;
-	
+	TextureColorSpace colorSpace = TextureColorSpace::Linear;
+
 	unsigned int width ;
 	unsigned int height ;
 
@@ -39,12 +40,12 @@ void Texture_Finalize(void)
 	Texture_AllRelease();
 }
 
-int Texture_LoadFromFile(const wchar_t* pFilename)
+int Texture_LoadFromFile(const wchar_t* pFilename, TextureColorSpace colorSpace)
 {
 
 	//既に読み込んだファイルはスキップ
 	for (int i = 0; i < MAX_TEXTURES; ++i) {
-		if (g_Textures[i].filename == pFilename) {
+		if (g_Textures[i].filename == pFilename && g_Textures[i].colorSpace == colorSpace) {
 			return i;
 		}
 	}
@@ -54,7 +55,15 @@ int Texture_LoadFromFile(const wchar_t* pFilename)
 		if (g_Textures[i].pTexture)continue;
 
 		HRESULT hr;
-		hr = CreateWICTextureFromFile(g_pDevice, g_pContext, pFilename, &g_Textures[i].pTexture, &g_Textures[i].pTextureView);
+		// Force the requested interpretation instead of trusting PNG metadata:
+		// colour artwork decodes in the sampler (*_SRGB view), everything else
+		// keeps the stored values (UNORM view).
+		const WIC_LOADER_FLAGS loadFlags = (colorSpace == TextureColorSpace::Srgb)
+			? WIC_LOADER_FORCE_SRGB
+			: WIC_LOADER_IGNORE_SRGB;
+		hr = CreateWICTextureFromFileEx(g_pDevice, g_pContext, pFilename, 0,
+			D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0,
+			loadFlags, &g_Textures[i].pTexture, &g_Textures[i].pTextureView);
 
 		// Check hr before touching the texture: on failure pTexture is null.
 		if (FAILED(hr)) {
@@ -71,6 +80,7 @@ int Texture_LoadFromFile(const wchar_t* pFilename)
 		g_Textures[i].height = t2desc.Height;
 
 		g_Textures[i].filename = pFilename;
+		g_Textures[i].colorSpace = colorSpace;
 
 		return i;
 		
@@ -84,6 +94,7 @@ void Texture_AllRelease()
 	for (Texture& t:g_Textures)
 	{
 		t.filename.clear();
+		t.colorSpace = TextureColorSpace::Linear;
 		SAFE_RELEASE(t.pTexture)
 		SAFE_RELEASE(t.pTextureView)
 	}
@@ -95,6 +106,7 @@ void Texture_Release(int texid)
 	SAFE_RELEASE(g_Textures[texid].pTexture)
 	SAFE_RELEASE(g_Textures[texid].pTextureView);
 	g_Textures[texid].filename.clear();
+	g_Textures[texid].colorSpace = TextureColorSpace::Linear;
 	g_Textures[texid].width = 0;
 	g_Textures[texid].height = 0;
 	if (g_SetTextureIndex == static_cast<unsigned int>(texid)) {

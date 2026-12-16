@@ -1,9 +1,13 @@
 #pragma once
 
-// Weapon sight reticle: a quad inside the sight's window, drawn unlit so it
-// stays bright. The unlit pixel shader clip()s everything outside the dot, so
-// scaling the quad in place scales only the dot. This module owns the config
-// key weapon.reticle_scale, shared by the first- and third-person draw paths.
+// Weapon sight reticle: a quad inside the sight's see-through window, drawn
+// unlit and compensated for the HDR exposure + ACES tone map with the shared
+// unlit tint (Graphics/unlit_compensation.h), as the sky dome is. Everything
+// outside the dot is transparent and discarded by the unlit pixel shader's
+// clip(), so scaling the quad in place scales only the visible dot.
+//
+// Owns the config key weapon.reticle_scale, shared by the first- and
+// third-person draw paths.
 
 #include <DirectXMath.h>
 

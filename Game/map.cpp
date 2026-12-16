@@ -9,6 +9,7 @@
 #include "map_io.h"
 #include "collision_world.h"
 #include "net_common.h"
+#include "color_math.h"
 #include "cube.h"
 #include "mesh_field.h"
 #include "model.h"
@@ -97,9 +98,10 @@ namespace {
 		for (int i = 0; i < kept; i++) {
 			const mapio::MapLight* l = candidates[i];
 			const XMFLOAT3 pos{ l->pos[0], l->pos[1], l->pos[2] };
-			const XMFLOAT3 col{ l->color[0], l->color[1], l->color[2] };
-			// For point lights MapLight::intensity is the RANGE in metres and the
-			// colour is unscaled (unlike directional lights): dim the colour itself.
+			// .map colours are authored in sRGB; decode to linear before uploading.
+			// For point lights intensity is the range in metres, not a colour
+			// multiplier (unlike directional lights): dim the colour itself.
+			const XMFLOAT3 col = ColorMath::SrgbToLinear({ l->color[0], l->color[1], l->color[2] });
 			Light_SetPointLightWorldByCount(i, pos, l->intensity, col);
 		}
 	}
@@ -159,10 +161,15 @@ bool Map_GetDirectionalLight(DirectX::XMFLOAT3* outDir, DirectX::XMFLOAT3* outCo
 	for (const auto& l : g_LoadedMap.lights) {
 		if (l.type != mapio::LIGHT_DIRECTIONAL) continue;
 		if (outDir)   *outDir   = { l.dir[0], l.dir[1], l.dir[2] };
-		// Premultiplied by intensity so the shader stays a pure multiplier.
-		if (outColor) *outColor = { l.color[0] * l.intensity,
-		                            l.color[1] * l.intensity,
-		                            l.color[2] * l.intensity };
+		// Return linear colour: decode the authored sRGB colour, then premultiply
+		// by intensity so the shader stays a pure multiplier. The order matters
+		// because the decode curve is nonlinear.
+		if (outColor) {
+			const XMFLOAT3 linear = ColorMath::SrgbToLinear({ l.color[0], l.color[1], l.color[2] });
+			*outColor = { linear.x * l.intensity,
+			              linear.y * l.intensity,
+			              linear.z * l.intensity };
+		}
 		return true;
 	}
 	return false;
@@ -208,7 +215,7 @@ bool Map_HasEnvironment() {
 }
 
 void Map_Initialize() {
-	g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg");
+	g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg", TextureColorSpace::Srgb);
 
 	// Slot 0 is stone (the fallback); slot ids are part of authored .map data.
 	// The yard draws its containers, crates and walls as FBX props, so the only
@@ -220,7 +227,7 @@ void Map_Initialize() {
 	g_BoxTexPalette.clear();
 	g_BoxTexPalette.push_back(g_CubeTexId);            // 0 => stone (default)
 	for (const auto& t : kPalette)
-		g_BoxTexPalette.push_back(Texture_LoadFromFile(t.path));
+		g_BoxTexPalette.push_back(Texture_LoadFromFile(t.path, TextureColorSpace::Srgb));
 
 	EnsureLoaded();
 

@@ -37,7 +37,7 @@ void ImpactFx_Initialize()
 	Decal_Initialize();
 	Particle_Initialize();
 
-	g_SparkTexId = Texture_LoadFromFile(L"resource/texture/sparks.png");
+	g_SparkTexId = Texture_LoadFromFile(L"resource/texture/sparks.png", TextureColorSpace::Srgb);
 
 	// One reusable spark config; the cone axis is overridden per burst via
 	// Particle_EmitDirectional (hit normal), so `direction` here is unused.

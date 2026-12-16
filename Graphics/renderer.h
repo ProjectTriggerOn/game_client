@@ -44,8 +44,9 @@ void Renderer_BeginScene();
 // runs the fullscreen tone map into the back buffer.
 void Renderer_EndScene();
 
-// Linear exposure multiplier used by the tone map (default 1.0). Ignored in
-// passthrough mode.
+// Linear exposure multiplier used by the tone map. Defaults to the calibrated
+// base exposure at 0 EV bias (kBaseExposure, Graphics/renderer.cpp); the
+// graphics.exposure_bias config key sets it. Ignored in passthrough mode.
 void Renderer_SetExposure(float exposure);
 
 // Borrowed scene-depth SRV for post-processing. Owned by the renderer; the

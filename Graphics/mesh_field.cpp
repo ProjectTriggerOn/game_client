@@ -1,6 +1,7 @@
 #include "mesh_field.h"
 
 #include "camera.h"
+#include "color_math.h"
 #include "direct3d.h"
 #include "shader_field.h"
 #include "texture.h"
@@ -95,8 +96,8 @@ void MeshField_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 
 	g_pDevice->CreateBuffer(&bd, &sd, &g_pIndexBuffer);
 
-	g_MeshFieldTexId0 = Texture_LoadFromFile(L"resource/texture/grid.png");
-	g_MeshFieldTexId1 = Texture_LoadFromFile(L"resource/texture/stone_001.jpg");
+	g_MeshFieldTexId0 = Texture_LoadFromFile(L"resource/texture/grid.png", TextureColorSpace::Srgb);
+	g_MeshFieldTexId1 = Texture_LoadFromFile(L"resource/texture/stone_001.jpg", TextureColorSpace::Srgb);
 
 }
 
@@ -121,7 +122,9 @@ void MeshField_Draw([[maybe_unused]] const DirectX::XMMATRIX& mtxW)
 	float offset_z = FIELD_MESH_V_COUNT * FIELD_MESH_SIZE * 0.5f;
 
 	Shader_Field_SetWorldMatrix(XMMatrixTranslation(-offset_x, 0.0f, -offset_z));
-	Shader_Field_SetColor({ 0.51f,0.53f,0.57f,1.0f });
+	// Ground tint authored in sRGB; lighting runs in linear space.
+	const XMFLOAT3 tint = ColorMath::SrgbToLinear({ 0.51f,0.53f,0.57f });
+	Shader_Field_SetColor({ tint.x,tint.y,tint.z,1.0f });
 
 	g_pContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 

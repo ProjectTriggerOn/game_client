@@ -10,6 +10,8 @@
 #include <fstream>
 #include <vector>
 
+#include "color_math.h"
+#include "config.h"
 #include "debug_ostream.h"
 #include "direct3d.h"
 #include "frame_capture.h"
@@ -49,6 +51,19 @@ namespace
 
     float g_exposure    = 1.0f;
     bool  g_passthrough = false;
+
+    // Base exposure before the graphics.exposure_bias EV offset. Chosen by
+    // matching captured region brightness and channel means against the
+    // pre-HDR baseline at 0 EV; re-calibrate with new baselines if the lighting
+    // model or tone map changes.
+    // Known deviation: the point-light specular in
+    // Shaders/lighting_common.hlsli (PointLightContribution) applies range
+    // attenuation to the diffuse term only, so every warm lamp tints every lit
+    // surface at any distance; after the sRGB decode the red-dominant lamps
+    // dominate the midtones and lit FBX surfaces read brown. Unlit surfaces
+    // (sky dome, reticles) compensate separately through
+    // UnlitCompensation::kHdrTint (Graphics/unlit_compensation.h).
+    constexpr float kBaseExposure = 3.2f;
 
     // Renderer_Resize can fail when the swap chain changes size, and no
     // further WM_SIZE arrives for that same size. Retry the first mismatch
@@ -97,7 +112,9 @@ bool Renderer_Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 
     g_pDevice  = device;
     g_pContext = context;
-    g_exposure = 1.0f;
+    // Set the calibrated base exposure before the tone-map cbuffer exists;
+    // the config subscription below re-applies it with the user's EV bias.
+    g_exposure = ColorMath::ExposureFromBias(kBaseExposure, 0.0f);
     // Read once: capture runs cannot change --tonemap after boot.
     g_passthrough = FrameCapture_GetOptions().tonemapPassthrough;
 
@@ -148,6 +165,15 @@ bool Renderer_Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
         Renderer_Finalize();
         return false;
     }
+
+    // Live exposure bias in EV: +1 doubles the exposure. Subscribe only after
+    // the constant buffer exists - Subscribe fires the handler immediately
+    // when the key is present, and that handler uploads through
+    // Renderer_SetExposure. A missing key simply keeps the base exposure.
+    Config::GetInstance().Subscribe("graphics.exposure_bias", [](const ConfigValue& v) {
+        Renderer_SetExposure(ColorMath::ExposureFromBias(kBaseExposure,
+            static_cast<float>(v.AsFloat())));
+    });
 
     // Point sampling at the exact texel centre: the fullscreen triangle's UVs
     // map each back-buffer pixel 1:1 onto one HDR texel.

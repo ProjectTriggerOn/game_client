@@ -4,6 +4,7 @@
 #include "shader_3d_ani.h"
 #include "model_asset_io.h"
 #include "WICTextureLoader11.h"
+#include "color_math.h"
 #include <iostream>
 #include <set>
 
@@ -75,7 +76,7 @@ MODEL_ANI* ModelAni_Load(const char* FileName)
 		aiTexture* aitexture = model->AiScene->mTextures[i];
 		ID3D11ShaderResourceView* texture = nullptr;
 		ID3D11Resource* resource = nullptr;
-		ModelAssetIo::CreateEmbeddedTexture(Direct3D_GetDevice(), Direct3D_GetDeviceContext(), aitexture, &resource, &texture);
+		ModelAssetIo::CreateEmbeddedTexture(Direct3D_GetDevice(), Direct3D_GetDeviceContext(), aitexture, &resource, &texture, WIC_LOADER_FORCE_SRGB);
 		if(texture) {
 			resource->Release();
 			model->Textures[aitexture->mFilename.data] = texture;
@@ -99,7 +100,7 @@ MODEL_ANI* ModelAni_Load(const char* FileName)
 				
 				ID3D11ShaderResourceView* texture = nullptr;
 				ID3D11Resource* resource = nullptr;
-				CreateWICTextureFromFile(Direct3D_GetDevice(), Direct3D_GetDeviceContext(), wpath, &resource, &texture);
+				CreateWICTextureFromFileEx(Direct3D_GetDevice(), Direct3D_GetDeviceContext(), wpath, 0, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0, WIC_LOADER_FORCE_SRGB, &resource, &texture);
 				delete[] wpath;
 				
 				if (texture) {
@@ -110,6 +111,17 @@ MODEL_ANI* ModelAni_Load(const char* FileName)
 		}
 	}
 	
+	// Diffuse colours are authored in sRGB; decode once at load so ModelAni_Draw
+	// uses the linear values (see model.cpp for the same rule).
+	model->MaterialDiffuse.resize(model->AiScene->mNumMaterials, XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f));
+	for (unsigned int i = 0; i < model->AiScene->mNumMaterials; i++)
+	{
+		aiColor3D color(0.0f, 0.0f, 0.0f);
+		model->AiScene->mMaterials[i]->Get(AI_MATKEY_COLOR_DIFFUSE, color);
+		const XMFLOAT3 linear = ColorMath::SrgbToLinear({ color.r, color.g, color.b });
+		model->MaterialDiffuse[i] = { linear.x, linear.y, linear.z, 1.0f };
+	}
+
 	if (g_TextureWhiteAni == -1)
 		g_TextureWhiteAni = Texture_LoadFromFile(L"resource/texture/white.png");
 
@@ -333,9 +345,7 @@ void ModelAni_Draw(MODEL_ANI* model, const DirectX::XMMATRIX& mtxW, Animator* an
 		else
 		{
 			Texture_Set(g_TextureWhiteAni);
-			aiColor3D color(1, 1, 1);
-			mat->Get(AI_MATKEY_COLOR_DIFFUSE, color);
-			Shader_3D_Ani_SetColor(XMFLOAT4(color.r, color.g, color.b, 1.0f));
+			Shader_3D_Ani_SetColor(model->MaterialDiffuse[mesh.MaterialIndex]);
 		}
 		
 		UINT stride = sizeof(Vertex3D_Ani);

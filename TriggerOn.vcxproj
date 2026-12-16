@@ -230,6 +230,7 @@ exit /b 0
     <ClCompile Include="Game\score.cpp" />
     <ClCompile Include="Graphics\reticle.cpp" />
     <ClCompile Include="Graphics\renderer.cpp" />
+    <ClCompile Include="Graphics\scene_lighting.cpp" />
     <ClCompile Include="Graphics\shader.cpp" />
     <ClCompile Include="Graphics\shader_3d.cpp" />
     <ClCompile Include="Graphics\shader_3d_ani.cpp" />
@@ -328,6 +329,7 @@ exit /b 0
     <ClInclude Include="Game\score.h" />
     <ClInclude Include="Graphics\reticle.h" />
     <ClInclude Include="Graphics\renderer.h" />
+    <ClInclude Include="Graphics\scene_lighting.h" />
     <ClInclude Include="Graphics\shader.h" />
     <ClInclude Include="Graphics\shader_3d.h" />
     <ClInclude Include="Graphics\shader_3d_ani.h" />
@@ -337,6 +339,7 @@ exit /b 0
     <ClInclude Include="Graphics\shader_field.h" />
     <ClInclude Include="Graphics\shader_infinite.h" />
     <ClInclude Include="Graphics\sky_dome.h" />
+    <ClInclude Include="Graphics\unlit_compensation.h" />
     <ClInclude Include="Graphics\sprite.h" />
     <ClInclude Include="Graphics\sprite_anime.h" />
     <ClInclude Include="Core\system_timer.h" />

@@ -1,4 +1,5 @@
 #include "billboard.h"
+#include "color_math.h"
 #include "shader_billboard.h"
 #include "texture.h"
 #include "direct3d.h"
@@ -16,7 +17,14 @@ namespace
 	};
 
 	ID3D11Buffer* g_pVertexBuffer = nullptr;
-	XMFLOAT4X4 g_CameraView{};
+	XMFLOAT4X4 g_CameraView{}; // injected each frame by Billboard_SetCamera
+
+	// Billboard tints are authored in sRGB; the scene renders in linear space.
+	XMFLOAT4 ToLinearTint(const XMFLOAT4& color)
+	{
+		const XMFLOAT3 linear = ColorMath::SrgbToLinear({ color.x, color.y, color.z });
+		return { linear.x, linear.y, linear.z, color.w };
+	}
 }
 
 void Billboard_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext*)
@@ -59,7 +67,7 @@ void Billboard_Draw(int texID, const XMFLOAT3& position, const XMFLOAT2& scale,
 {
 	Shader_Billboard_SetUVParameter({ { 1.0f, 1.0f }, { 0.0f, 0.0f } });
 	Shader_Billboard_Begin();
-	Shader_Billboard_SetColor(color);
+	Shader_Billboard_SetColor(ToLinearTint(color));
 
 	Texture_Set(texID);
 
@@ -88,7 +96,7 @@ void Billboard_DrawWorld(int texID, const XMMATRIX& world, const XMFLOAT4& color
 {
 	Shader_Billboard_SetUVParameter({ { 1.0f, 1.0f }, { 0.0f, 0.0f } });
 	Shader_Billboard_Begin();
-	Shader_Billboard_SetColor(color);
+	Shader_Billboard_SetColor(ToLinearTint(color));
 
 	Texture_Set(texID);
 

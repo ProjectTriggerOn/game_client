@@ -47,6 +47,15 @@ vsync         = true    # Present() sync interval 1 vs 0
 fov           = 90.0    # FPS camera VERTICAL field of view, in degrees
 max_fps       = 0       # 0 = uncapped; only has an effect with vsync = false
 
+# Applies live like the display.* keys above.
+[graphics]
+# Exposure bias in EV applied to the HDR scene before ACES tone mapping
+# (Graphics/renderer.cpp).
+# 0.0 = calibrated default (region median matched to the pre-HDR build)
+# +1.0 = one stop brighter (doubles exposure)
+# -1.0 = one stop darker (halves exposure)
+exposure_bias = 0.0
+
 [weapon]
 # Red-dot size as a multiplier on the sight's reticle quad. Applies live.
 reticle_scale = 2.5

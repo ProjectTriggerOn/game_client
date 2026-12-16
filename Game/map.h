@@ -35,8 +35,10 @@ DirectX::XMFLOAT3 Map_GetFogColor();
 float             Map_GetFogStart();
 float             Map_GetFogEnd();
 
-// First authored LIGHT_DIRECTIONAL only (extra ones are ignored). Returns false
-// with the outputs untouched if none is authored; caller uses its default.
+// Directional light. Returns the first LIGHT_DIRECTIONAL entry's direction and
+// linear colour (sRGB decoded, then premultiplied by intensity; do not decode
+// again). Returns false with outputs untouched if none is authored; callers
+// fall back to their own default. Extra directional entries are ignored.
 bool Map_GetDirectionalLight(DirectX::XMFLOAT3* outDir,
                              DirectX::XMFLOAT3* outColor);
 

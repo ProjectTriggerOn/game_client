@@ -18,6 +18,7 @@
 #include "model_catalog.h"
 #include "texture.h"
 #include "renderer.h"
+#include "scene_lighting.h"
 #include "light.h"
 #include "map.h"
 #include "collision.h"
@@ -249,7 +250,7 @@ void SceneEditor_Initialize()
                       0.0f,                   // yaw
                       0.6f);                  // pitch (look down ~34 deg)
 
-    g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg");
+    g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg", TextureColorSpace::Srgb);
 
     if (!editor::EditorMap_Load("resource/maps/default.map", g_Map))
         OutputDebugStringA("[EDITOR] WARNING: failed to load resource/maps/default.map\n");
@@ -483,13 +484,6 @@ void SceneEditor_Draw()
     Renderer_BeginScene();
 
     Sampler_SetFilterAnisotropic();
-    // Same ambient source as the game scene: the map env when authored, else
-    // the historical default.
-    if (Map_HasEnvironment()) {
-        Light_SetAmbient(Map_GetAmbient());
-    } else {
-        Light_SetAmbient({ 0.5f, 0.5f, 0.5f });
-    }
 
     XMFLOAT4X4 v4 = EditorCamera_GetView();
     XMFLOAT4X4 p4 = EditorCamera_GetProj();
@@ -497,30 +491,9 @@ void SceneEditor_Draw()
     XMMATRIX proj = XMLoadFloat4x4(&p4);
     Camera_SetMatrixToShader(view, proj);
 
-    XMFLOAT3 sunDir  = { 0.0f, -1.0f, 0.0f };
-    XMFLOAT3 sunColor = { 1.0f, 1.0f, 1.0f };
-    XMFLOAT3 authored;
-    if (Map_GetDirectionalLight(&authored, &sunColor)) {
-        sunDir = authored;
-    }
-    XMFLOAT4 dir;
-    XMStoreFloat4(&dir, XMVector3Normalize(XMLoadFloat3(&sunDir)));
-    Light_SetDirectionalWorld(dir, { sunColor.x, sunColor.y, sunColor.z, 1.0f });
-    Light_SetSpecularWorld(EditorCamera_GetEye(), 4.0f, { 0.3f, 0.3f, 0.3f, 1.0f });
-
-    // Fog from the map env (same source as the game scene).
-    if (Map_HasEnvironment()) {
-        Light_SetFog(true, Map_GetFogColor(), Map_GetFogStart(), Map_GetFogEnd());
-    } else {
-        Light_SetFog(false, { 0.0f, 0.0f, 0.0f }, 0.0f, 0.0f);
-    }
-
-    // Keep the point-light cbuffer populated with the lights closest to the
-    // editor camera as it orbits / pans through the scene.
-    Map_UpdatePointLightsNearCamera(EditorCamera_GetEye());
-
-    // Single upload point for all lighting cbuffers (see light.cpp).
-    Light_Flush();
+    // Same lighting setup as the game scene: map ambient/sun/fog (decoded from
+    // sRGB), specular, nearby point lights, flush.
+    SceneLighting_ApplyFromMap(EditorCamera_GetEye());
 
     // Ground plane (same Y offset as the game scene).
     MeshField_Draw(XMMatrixTranslation(0.0f, -1.0f, 0.0f));
@@ -591,7 +564,8 @@ void SceneEditor_Draw()
         if (g_Tool == Tool::Rotate) EditorGizmo_DrawRotate(gc, eye, hot, view * proj);
     }
 
-    Direct3D_SetDepthEnable(true);
+    // 2D overlays are done; the back buffer has no DSV, so there is no depth
+    // test to restore.
     Sprite_Begin();
 }
 

@@ -78,8 +78,12 @@ struct MODEL_ANI
 		int MaterialIndex;
 	};
 	std::vector<Mesh> Meshes;
-	
+
 	std::unordered_map<std::string, ID3D11ShaderResourceView*> Textures;
+
+	// Diffuse colours decoded to linear at load (RGB, alpha 1).
+	// ModelAni_Draw hands these straight to the lit shader.
+	std::vector<DirectX::XMFLOAT4> MaterialDiffuse;
 	
 	std::vector<Bone> Bones;
 	std::map<std::string, int> BoneMapping; // Name to Index

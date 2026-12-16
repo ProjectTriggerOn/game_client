@@ -1,6 +1,7 @@
 #include "reticle.h"
 
 #include "config.h"
+#include "unlit_compensation.h"
 
 using namespace DirectX;
 
@@ -62,5 +63,10 @@ void Reticle_Draw(MODEL* model, const XMFLOAT3& center, const XMMATRIX& world)
 		XMMatrixScaling(g_Scale, g_Scale, g_Scale) *
 		XMMatrixTranslation(center.x, center.y, center.z);
 
-	ModelDrawUnlit(model, scale * world);
+	// Compensate for HDR exposure + ACES with the shared unlit tint
+	// (Graphics/unlit_compensation.h), as the sky dome does, so the dot keeps
+	// its authored red-dot colour instead of shifting to orange.
+	const float tintValue = UnlitCompensation::kHdrTint;
+	const XMFLOAT4 tint = { tintValue, tintValue, tintValue, 1.0f };
+	ModelDrawUnlit(model, scale * world, tint);
 }

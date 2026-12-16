@@ -145,7 +145,7 @@ void Cube_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 	sd.pSysMem = g_CubeVertexIndex;
 	g_pDevice->CreateBuffer(&bd, &sd, &g_pIndexBuffer);
 
-	g_CubeTexId = Texture_LoadFromFile(L"resource/texture/cube_tex.png");
+	g_CubeTexId = Texture_LoadFromFile(L"resource/texture/cube_tex.png", TextureColorSpace::Srgb);
 }
 
 void Cube_Finalize(void)

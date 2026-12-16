@@ -17,6 +17,7 @@
 #include "model_ani.h"
 #include "ms_logger.h"
 #include "renderer.h"
+#include "scene_lighting.h"
 #include "player_cam_tps.h"
 #include "player_cam_fps.h"
 #include "player_fps.h"
@@ -471,13 +472,6 @@ void Game_Draw()
 
 	Sampler_SetFilterAnisotropic();
 
-	// default.map authors an env block; 0.5 is the fallback for maps without one.
-	if (Map_HasEnvironment()) {
-		Light_SetAmbient(Map_GetAmbient());
-	} else {
-		Light_SetAmbient({ 0.5f, 0.5f, 0.5f });
-	}
-
 	XMFLOAT4X4 mtxView = isDebugCam ? PlayerCamTps_GetViewMatrix() : PlayerCamFps_GetViewMatrix();
 	XMFLOAT4X4 mtxProj = isDebugCam ? PlayerCamTps_GetPerspectiveMatrix() : PlayerCamFps_GetProjectMatrix();
 	XMMATRIX view = XMLoadFloat4x4(&mtxView);
@@ -486,37 +480,9 @@ void Game_Draw()
 
 	Camera_SetMatrixToShader(view, proj);
 
-	// The first LIGHT_DIRECTIONAL in the .map; falls back to a straight-down white
-	// sun when the map has none.
-	{
-		XMFLOAT3 sunDir  = { 0.0f, -1.0f, 0.0f };
-		XMFLOAT3 sunColor = { 1.0f, 1.0f, 1.0f };
-		XMFLOAT3 authored;
-		if (Map_GetDirectionalLight(&authored, &sunColor)) {
-			sunDir = authored;
-		}
-		XMVECTOR v = XMLoadFloat3(&sunDir);
-		v = XMVector3Normalize(v);
-		XMFLOAT4 dir;
-		XMStoreFloat4(&dir, v);
-		Light_SetDirectionalWorld(dir, { sunColor.x, sunColor.y, sunColor.z, 1.0f });
-	}
-
-	Light_SetSpecularWorld(cam_pos, 4.0f, { 0.3f, 0.3f, 0.3f, 1.0f });
-
-	// The shader gate is (fogEnd > fogStart), so values pass through as-is.
-	if (Map_HasEnvironment()) {
-		Light_SetFog(true, Map_GetFogColor(), Map_GetFogStart(), Map_GetFogEnd());
-	} else {
-		Light_SetFog(false, { 0.0f, 0.0f, 0.0f }, 0.0f, 0.0f);
-	}
-
-	// Keeps the point-light cbuffer filled with the lights closest to the camera;
-	// no GPU traffic while the active set is unchanged.
-	Map_UpdatePointLightsNearCamera(cam_pos);
-
-	// Single upload point for all lighting cbuffers (see light.cpp).
-	Light_Flush();
+	// Linear-space lighting from the map (sRGB-decoded colours), one cbuffer
+	// upload.
+	SceneLighting_ApplyFromMap(cam_pos);
 
 	SkyDome_Draw();
 
@@ -591,9 +557,7 @@ void Game_Draw()
 		};
 		Collision_DebugDrawLine(eyePos, rayEnd, { 1.0f, 1.0f, 0.0f, 1.0f });
 
-		Direct3D_SetDepthEnable(true);
-
-		// Debug draw overwrote CB0; restore the 2D ortho projection.
+		// Restore 2D ortho projection after debug draw overwrote CB0.
 		Sprite_Begin();
 
 		PlayerCamFps_Debug(*g_PlayerFps);
@@ -716,8 +680,6 @@ void Game_Draw()
 	}
 
 	// Fade overlay is drawn by main.cpp after UI::Render.
-
-	Direct3D_SetDepthEnable(true);
 }
 
 void Game_Finalize()

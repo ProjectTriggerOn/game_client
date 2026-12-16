@@ -4,6 +4,7 @@
 #include "direct3d.h"
 #include "texture.h"
 #include "model.h"
+#include "color_math.h"
 #include <DirectXMath.h>
 
 #include "shader_3d.h"
@@ -188,6 +189,19 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender,
 	model->LocalMin = XMFLOAT3(bakedMin.x, bakedMin.y, bakedMin.z);
 	model->LocalMax = XMFLOAT3(bakedMax.x, bakedMax.y, bakedMax.z);
 
+	// FBX material colours are authored in sRGB; decode each material's diffuse
+	// colour once here so ModelDraw / ModelDrawUnlit hand linear values to the
+	// shaders. Pure-colour materials without a texture rely on this for their
+	// hue in the linear lighting pipeline.
+	model->MaterialDiffuse.resize(model->AiScene->mNumMaterials, XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f));
+	for (unsigned int i = 0; i < model->AiScene->mNumMaterials; i++)
+	{
+		aiColor3D diffuse(0.0f, 0.0f, 0.0f);
+		model->AiScene->mMaterials[i]->Get(AI_MATKEY_COLOR_DIFFUSE, diffuse);
+		const XMFLOAT3 linear = ColorMath::SrgbToLinear({ diffuse.r, diffuse.g, diffuse.b });
+		model->MaterialDiffuse[i] = { linear.x, linear.y, linear.z, 1.0f };
+	}
+
 	g_TextureWhite = Texture_LoadFromFile(L"resource/texture/white.png");
 
 	for (unsigned int i = 0; i < model->AiScene->mNumTextures; i++)
@@ -202,7 +216,8 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender,
 			Direct3D_GetDeviceContext(),
 			aitexture,
 			&resource,
-			&texture);
+			&texture,
+			WIC_LOADER_FORCE_SRGB);
 
 		assert(texture);
 
@@ -263,10 +278,12 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender,
 			len);
 		texture = nullptr;
 		resource = nullptr;
-		const HRESULT hr = CreateWICTextureFromFile(
+		const HRESULT hr = CreateWICTextureFromFileEx(
 			Direct3D_GetDevice(),
 			Direct3D_GetDeviceContext(),
 			pWideFileName,
+			0, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0,
+			WIC_LOADER_FORCE_SRGB,
 			&resource,
 			&texture);
 		delete[] pWideFileName;
@@ -318,26 +335,21 @@ void ModelDraw(MODEL* model, const DirectX::XMMATRIX& mtxW)
 	Direct3D_GetDeviceContext()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	for (unsigned int m = 0; m < model->AiScene->mNumMeshes; m++)
 	{
+		const unsigned int materialIndex = model->AiScene->mMeshes[m]->mMaterialIndex;
 		aiString texture;
-		aiMaterial* aiMaterial = model->AiScene->mMaterials[model->AiScene->mMeshes[m]->mMaterialIndex];
+		aiMaterial* aiMaterial = model->AiScene->mMaterials[materialIndex];
 		aiMaterial->GetTexture(aiTextureType_DIFFUSE, 0, &texture);
 
 		if (texture.length != 0)
 		{
 			Direct3D_GetDeviceContext()->PSSetShaderResources(0, 1, &model->Texture[texture.data]);
-			Shader_3D_SetColor({ 1.0f,1.0f,1.0f,1.0f });
 		}
 		else
 		{
 			Texture_Set(g_TextureWhite);
-			aiColor3D diffuse;
-			aiMaterial->Get(AI_MATKEY_COLOR_DIFFUSE, diffuse);
-			Shader_3D_SetColor(XMFLOAT4(diffuse.r, diffuse.g, diffuse.b, 1.0f));
 		}
-
-		aiColor3D diffuse;
-		aiMaterial->Get(AI_MATKEY_COLOR_DIFFUSE, diffuse);
-		Shader_3D_SetColor(XMFLOAT4(diffuse.r, diffuse.g, diffuse.b, 1.0f));
+		// Already linear (decoded at load); set once for both branches.
+		Shader_3D_SetColor(model->MaterialDiffuse[materialIndex]);
 
 		UINT stride = sizeof(Vertex3D);
 		UINT offset = 0;
@@ -352,33 +364,34 @@ void ModelDraw(MODEL* model, const DirectX::XMMATRIX& mtxW)
 
 
 
-void ModelDrawUnlit(MODEL* model, const DirectX::XMMATRIX& mtxW)
+void ModelDrawUnlit(MODEL* model, const DirectX::XMMATRIX& mtxW,
+                    const DirectX::XMFLOAT4& tint)
 {
 	Shader_3DUnlit_Begin();
 	Shader_3DUnlit_SetWorldMatrix(mtxW);
 	Direct3D_GetDeviceContext()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	for (unsigned int m = 0; m < model->AiScene->mNumMeshes; m++)
 	{
+		const unsigned int materialIndex = model->AiScene->mMeshes[m]->mMaterialIndex;
 		aiString texture;
-		aiMaterial* aiMaterial = model->AiScene->mMaterials[model->AiScene->mMeshes[m]->mMaterialIndex];
+		aiMaterial* aiMaterial = model->AiScene->mMaterials[materialIndex];
 		aiMaterial->GetTexture(aiTextureType_DIFFUSE, 0, &texture);
 
 		if (texture.length != 0)
 		{
 			Direct3D_GetDeviceContext()->PSSetShaderResources(0, 1, &model->Texture[texture.data]);
-			Shader_3DUnlit_SetColor({ 1.0f,1.0f,1.0f,1.0f });
 		}
 		else
 		{
 			Texture_Set(g_TextureWhite);
-			aiColor3D diffuse;
-			aiMaterial->Get(AI_MATKEY_COLOR_DIFFUSE, diffuse);
-			Shader_3DUnlit_SetColor(XMFLOAT4(diffuse.r, diffuse.g, diffuse.b, 1.0f));
 		}
-
-		aiColor3D diffuse;
-		aiMaterial->Get(AI_MATKEY_COLOR_DIFFUSE, diffuse);
-		Shader_3DUnlit_SetColor(XMFLOAT4(diffuse.r, diffuse.g, diffuse.b, 1.0f));
+		// Already linear (decoded at load, see ModelLoad); tint is white except
+		// for the sky dome and reticles, which pass the shared HDR unlit
+		// compensation tint (Graphics/unlit_compensation.h).
+		const XMFLOAT4& material = model->MaterialDiffuse[materialIndex];
+		Shader_3DUnlit_SetColor({
+			material.x * tint.x, material.y * tint.y,
+			material.z * tint.z, material.w * tint.w });
 
 		UINT stride = sizeof(Vertex3D);
 		UINT offset = 0;

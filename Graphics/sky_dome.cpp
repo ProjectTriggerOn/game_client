@@ -3,6 +3,7 @@
 #include "direct3d.h"
 #include "model.h"
 #include "shader_3d_unlit.h"
+#include "unlit_compensation.h"
 #include "debug_ostream.h"
 #include "DirectXMath.h"
 using namespace DirectX;
@@ -13,6 +14,11 @@ namespace
 
 	// Used when the map doesn't author a sky asset.
 	const char* kDefaultSkyAsset = "resource/model/sky.fbx";
+
+	// Unlit surfaces (sky dome, reticles) bypass lighting but still pass through
+	// exposure and ACES, so they scale their linear radiance with the shared
+	// UnlitCompensation::kHdrTint (Graphics/unlit_compensation.h) to keep the
+	// pre-HDR brightness.
 }
 
 bool SkyDome_Initialize(const char* assetPath)
@@ -48,7 +54,10 @@ void SkyDome_Draw()
 
 	Shader_3DUnlit_Begin();
 
-	ModelDrawUnlit(g_pSkyDomeModel, XMMatrixTranslationFromVector(XMLoadFloat3(&g_Position)));
+	const float tintValue = UnlitCompensation::kHdrTint;
+	const XMFLOAT4 skyTint = { tintValue, tintValue, tintValue, 1.0f };
+	ModelDrawUnlit(g_pSkyDomeModel,
+		XMMatrixTranslationFromVector(XMLoadFloat3(&g_Position)), skyTint);
 
 	Direct3D_SetCullMode(D3D11_CULL_BACK);
 	Direct3D_SetDepthEnable(true);
