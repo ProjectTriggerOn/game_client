@@ -96,6 +96,7 @@ jobs:
           # App binary at the root, every DLL in bin\ (the exe adds bin\ to its
           # DLL search path at startup, see main.cpp).
           Copy-Item x64\Release\TriggerOn.exe      release\
+          Copy-Item THIRD_PARTY_NOTICES.md         release\
           Copy-Item assimp-vc143-mt.dll            release\bin\
           Copy-Item x64\Release\Ultralight.dll     release\bin\
           Copy-Item x64\Release\UltralightCore.dll release\bin\
@@ -151,6 +152,7 @@ jobs:
           # would ship a white-screen or crashing build.
           $required = @(
             'release\TriggerOn.exe',
+            'release\THIRD_PARTY_NOTICES.md',
             'release\bin\assimp-vc143-mt.dll',
             'release\bin\Ultralight.dll',
             'release\bin\UltralightCore.dll',
