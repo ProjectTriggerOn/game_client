@@ -17,6 +17,7 @@
 #include "model.h"
 #include "model_catalog.h"
 #include "texture.h"
+#include "renderer.h"
 #include "light.h"
 #include "map.h"
 #include "collision.h"
@@ -477,6 +478,10 @@ void SceneEditor_Update([[maybe_unused]] double elapsed_time)
 
 void SceneEditor_Draw()
 {
+    // World geometry renders into the HDR target with depth; the collision/
+    // spawn/gizmo overlays below are 2D on the back buffer.
+    Renderer_BeginScene();
+
     Sampler_SetFilterAnisotropic();
     // Same ambient source as the game scene: the map env when authored, else
     // the historical default.
@@ -539,6 +544,9 @@ void SceneEditor_Draw()
                    * XMMatrixTranslation(m.pos.x, m.pos.y, m.pos.z);
         ModelDraw(model, w);
     }
+
+    // Tone-map the 3D world into the back buffer before the depth-off overlays.
+    Renderer_EndScene();
 
     // Colliders + spawns as debug geometry. Depth off so they read through the
     // box brushes. Collision_DebugDraw overwrites CB0, so restore the 2D ortho

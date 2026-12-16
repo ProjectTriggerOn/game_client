@@ -16,6 +16,7 @@
 #include "model.h"
 #include "model_ani.h"
 #include "ms_logger.h"
+#include "renderer.h"
 #include "player_cam_tps.h"
 #include "player_cam_fps.h"
 #include "player_fps.h"
@@ -459,12 +460,15 @@ void Game_Update(double elapsed_time)
 			}
 		}
 	}
-
-	Fade_Update(elapsed_time);
 }
 
 void Game_Draw()
 {
+	// 3D geometry renders into the renderer's HDR target with depth; everything
+	// after Renderer_EndScene (crosshair, hitmarker, F1 debug) is 2D on the back
+	// buffer.
+	Renderer_BeginScene();
+
 	Sampler_SetFilterAnisotropic();
 
 	// default.map authors an env block; 0.5 is the fallback for maps without one.
@@ -535,6 +539,9 @@ void Game_Draw()
 	// Bullet holes + impact particles: occluded by the map, write no depth.
 	ImpactFx_SetCamera(mtxView);
 	ImpactFx_Draw();
+
+	// Tone-map the 3D scene; the debug draw and HUD below are 2D on the back buffer.
+	Renderer_EndScene();
 
 	// Debug draw: collision shapes + the debug text overlay (F1 toggle)
 	if (isDebugCollision)
@@ -708,8 +715,7 @@ void Game_Draw()
 		}
 	}
 
-	// Fade overlay (depth off so it covers everything including crosshair)
-	Fade_Draw();
+	// Fade overlay is drawn by main.cpp after UI::Render.
 
 	Direct3D_SetDepthEnable(true);
 }

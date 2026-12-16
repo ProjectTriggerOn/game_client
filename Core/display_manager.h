@@ -34,6 +34,10 @@ void RequestRevert();
 // The one resize path for swap chain, UI and mouse clip. Ignores zero and
 // unchanged sizes.
 void OnWindowResize(int w, int h);
+
+// Publish the swap chain's actual size to the HDR renderer and the UI. Called
+// after OnWindowResize succeeds and after the main loop reacquires a lost view.
+void PublishBackBufferSize();
 // Exclusive-fullscreen alt-tab; handled on the next Update.
 void OnActivateApp(bool active);
 

@@ -21,9 +21,10 @@ static ID3D11DepthStencilState* g_pDepthStencilStateDepthNoWrite = nullptr;
 static ID3D11RasterizerState* g_pRasterizerStateCullBack = nullptr;
 static ID3D11RasterizerState* g_pRasterizerStateCullNone = nullptr;
 
+// The back buffer holds only the composited frame (UI, 2D sprites, debug
+// overlays, fades); 3D scenes render into the renderer's HDR target with their
+// own depth buffer (Graphics/renderer.h).
 static ID3D11RenderTargetView* g_pRenderTargetView = nullptr;
-static ID3D11Texture2D* g_pDepthStencilBuffer = nullptr;
-static ID3D11DepthStencilView* g_pDepthStencilView = nullptr;
 static D3D11_TEXTURE2D_DESC g_BackBufferDesc{};
 static D3D11_VIEWPORT g_Viewport{};
 
@@ -92,7 +93,8 @@ bool Direct3D_Initialize(HWND hWnd)
         &g_pDeviceContext);
 
     if (FAILED(hr)) {
-		MessageBox(hWnd, "Failed to initialize Direct3D.", "Error", MB_OK | MB_ICONERROR);
+		hal::dout << "Direct3D_Initialize() : D3D11CreateDeviceAndSwapChain failed" << std::endl;
+		Direct3D_Finalize();
         return false;
     }
 
@@ -106,7 +108,8 @@ bool Direct3D_Initialize(HWND hWnd)
 	}
 
 	if (!configureBackBuffer()) {
-		MessageBox(hWnd, "Failed to configure the back buffer.", "Error", MB_OK | MB_ICONERROR);
+		hal::dout << "Direct3D_Initialize() : failed to configure the back buffer" << std::endl;
+		Direct3D_Finalize();
 		return false;
 	}
 
@@ -155,7 +158,11 @@ bool Direct3D_Initialize(HWND hWnd)
 
 	rd.CullMode = D3D11_CULL_NONE;
 	hr = g_pDevice->CreateRasterizerState(&rd, &g_pRasterizerStateCullNone);
-	if (FAILED(hr)) return false;
+	if (FAILED(hr)) {
+		hal::dout << "Direct3D_Initialize() : failed to create the cull-none rasterizer state" << std::endl;
+		Direct3D_Finalize();
+		return false;
+	}
 
     return true;
 }
@@ -179,21 +186,44 @@ void Direct3D_Finalize()
 	SAFE_RELEASE(g_pDevice)
 }
 
-bool Direct3D_Resize(unsigned int width, unsigned int height)
+Direct3DResizeResult Direct3D_Resize(unsigned int width, unsigned int height)
 {
-	if (!g_pSwapChain || width == 0 || height == 0) return false;
+	if (!g_pSwapChain || !g_pDevice || !g_pDeviceContext || width == 0 || height == 0)
+		return Direct3DResizeResult::NoView;
 
-	// ResizeBuffers fails while any back-buffer reference is alive.
+	// FLIP model requires every outstanding back-buffer reference released before
+	// ResizeBuffers; releaseBackBuffer() drops the RTV (the only GetBuffer
+	// reference we hold). Unbind first: a bound render target keeps a reference.
+	g_pDeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
+	g_pDeviceContext->Flush();
 	releaseBackBuffer();
 
 	HRESULT hr = g_pSwapChain->ResizeBuffers(
 		0, width, height, DXGI_FORMAT_UNKNOWN, g_SwapChainFlags);
 	if (FAILED(hr)) {
 		hal::dout << "ResizeBuffers failed" << std::endl;
-		return false;
+		// A failed ResizeBuffers leaves the swap chain at its old size, but the
+		// RTV was already released above. Rebuild that old-size view so the
+		// caller can keep drawing at the previous resolution.
+		if (configureBackBuffer())
+			return Direct3DResizeResult::OldUsable;
+		hal::dout << "Direct3D_Resize() : could not rebuild a back-buffer view after ResizeBuffers failed" << std::endl;
+		return Direct3DResizeResult::NoView;
 	}
 
-	return configureBackBuffer();
+	// Rebuilds the RTV/viewport and re-reads g_BackBufferDesc, so the size
+	// getters and camera aspect ratios pick up the new size.
+	if (configureBackBuffer())
+		return Direct3DResizeResult::Ok;
+
+	// ResizeBuffers succeeded but the new render target view could not be created.
+	hal::dout << "Direct3D_Resize() : could not create a back-buffer view after ResizeBuffers succeeded" << std::endl;
+	return Direct3DResizeResult::NoView;
+}
+
+bool Direct3D_HasBackBuffer()
+{
+	return g_pRenderTargetView != nullptr;
 }
 
 void Direct3D_SetVSyncInterval(unsigned int interval)
@@ -229,16 +259,36 @@ bool Direct3D_FindClosestMode(IDXGIOutput* output, const DXGI_MODE_DESC* want, D
 
 void Direct3D_Clear()
 {
+	// The main loop skips frames without a back-buffer view; guard direct callers.
+	if (!g_pDeviceContext || !g_pRenderTargetView) return;
+
+	// Clear the composited colour target and rebind the back buffer.
 	float clear_color[4] = { 0.1f, 0.1f, 0.1f, 1.0f };
 	g_pDeviceContext->ClearRenderTargetView(g_pRenderTargetView, clear_color);
-	g_pDeviceContext->ClearDepthStencilView(g_pDepthStencilView, D3D11_CLEAR_DEPTH, 1.0f, 0);
 
-	g_pDeviceContext->OMSetRenderTargets(1, &g_pRenderTargetView, g_pDepthStencilView);
+	Direct3D_BindBackBuffer();
+}
+
+void Direct3D_BindBackBuffer()
+{
+	if (!g_pDeviceContext) return;
+	if (!g_pRenderTargetView)
+	{
+		// No drawable view: unbind any render target instead of binding null.
+		g_pDeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
+		return;
+	}
+	g_pDeviceContext->OMSetRenderTargets(1, &g_pRenderTargetView, nullptr);
+	g_pDeviceContext->RSSetViewports(1, &g_Viewport);
+	Direct3D_SetDepthEnable(false);
 }
 
 void Direct3D_Present()
 {
-	// Tearing is only legal with interval 0 and not in exclusive fullscreen.
+	if (!g_pSwapChain || !g_pRenderTargetView) return;
+
+	// Tearing is only legal with sync interval 0, when the OS supports it, and
+	// not in exclusive fullscreen.
 	UINT flags = (g_VSyncInterval == 0 && g_AllowTearing && !Direct3D_IsFullscreen())
 		? DXGI_PRESENT_ALLOW_TEARING : 0u;
 	g_pSwapChain->Present(g_VSyncInterval, flags);
@@ -267,6 +317,11 @@ ID3D11DeviceContext* Direct3D_GetDeviceContext()
 IDXGISwapChain* Direct3D_GetSwapChain()
 {
 	return g_pSwapChain;
+}
+
+ID3D11RenderTargetView* Direct3D_GetBackBufferRTV()
+{
+	return g_pRenderTargetView;
 }
 
 void Direct3D_SetDepthEnable(bool enable)
@@ -317,6 +372,10 @@ bool configureBackBuffer()
 		return false;
 	}
 
+	// Record the size before creating the view: if RTV creation fails the swap
+	// chain has still adopted this size, so callers must see the real dimensions.
+	back_buffer_pointer->GetDesc(&g_BackBufferDesc);
+
 	hr = g_pDevice->CreateRenderTargetView(back_buffer_pointer, nullptr, &g_pRenderTargetView);
 	if (FAILED(hr)) {
 		back_buffer_pointer->Release();
@@ -324,37 +383,7 @@ bool configureBackBuffer()
 		return false;
 	}
 
-	back_buffer_pointer->GetDesc(&g_BackBufferDesc);
 	back_buffer_pointer->Release();
-
-	D3D11_TEXTURE2D_DESC depth_stencil_desc{};
-	depth_stencil_desc.Width = g_BackBufferDesc.Width;
-	depth_stencil_desc.Height = g_BackBufferDesc.Height;
-	depth_stencil_desc.MipLevels = 1;
-	depth_stencil_desc.ArraySize = 1;
-	depth_stencil_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-	depth_stencil_desc.SampleDesc.Count = 1;
-	depth_stencil_desc.SampleDesc.Quality = 0;
-	depth_stencil_desc.Usage = D3D11_USAGE_DEFAULT;
-	depth_stencil_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-	depth_stencil_desc.CPUAccessFlags = 0;
-	depth_stencil_desc.MiscFlags = 0;
-	hr = g_pDevice->CreateTexture2D(&depth_stencil_desc, nullptr, &g_pDepthStencilBuffer);
-	if (FAILED(hr)) {
-		hal::dout << "Failed to create depth-stencil buffer" << std::endl;
-		return false;
-	}
-
-	D3D11_DEPTH_STENCIL_VIEW_DESC depth_stencil_view_desc{};
-	depth_stencil_view_desc.Format = depth_stencil_desc.Format;
-	depth_stencil_view_desc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
-	depth_stencil_view_desc.Texture2D.MipSlice = 0;
-	depth_stencil_view_desc.Flags = 0;
-	hr = g_pDevice->CreateDepthStencilView(g_pDepthStencilBuffer, &depth_stencil_view_desc, &g_pDepthStencilView);
-	if (FAILED(hr)) {
-		hal::dout << "Failed to create depth-stencil view" << std::endl;
-		return false;
-	}
 
 	g_Viewport.TopLeftX = 0.0f;
 	g_Viewport.TopLeftY = 0.0f;
@@ -370,6 +399,4 @@ bool configureBackBuffer()
 void releaseBackBuffer()
 {
 	SAFE_RELEASE(g_pRenderTargetView)
-	SAFE_RELEASE(g_pDepthStencilBuffer)
-	SAFE_RELEASE(g_pDepthStencilView)
 }

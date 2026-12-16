@@ -1,7 +1,9 @@
 #include "display_manager.h"
 #include "direct3d.h"
+#include "renderer.h"
 #include "ui_manager.h"
 #include "config.h"
+#include "debug_ostream.h"
 #include "mouse.h"
 
 #include <d3d11.h>
@@ -447,9 +449,23 @@ void RequestRevert()  { g_pendingRevert  = true; }
 void OnWindowResize(int w, int h) {
     if (!g_initialized || w <= 0 || h <= 0) return;
     if (w == (int)Direct3D_GetBackBufferWidth() && h == (int)Direct3D_GetBackBufferHeight())
-        return;   // duplicate WM_SIZE or explicit call
-    Direct3D_Resize((unsigned)w, (unsigned)h);
-    UI::Resize(w, h);
+        return;   // idempotent: collapse duplicate WM_SIZE / imperative calls
+    // Only publish when the swap chain actually resized. OldUsable keeps the old
+    // size; on NoView the main loop reacquires a view and publishes then.
+    if (Direct3D_Resize((unsigned)w, (unsigned)h) != Direct3DResizeResult::Ok)
+        return;
+    PublishBackBufferSize();
+}
+
+void PublishBackBufferSize() {
+    const unsigned int w = Direct3D_GetBackBufferWidth();
+    const unsigned int h = Direct3D_GetBackBufferHeight();
+    if (w == 0 || h == 0) return;
+    // A Renderer_Resize failure keeps the old HDR targets; the tone map samples
+    // by UV, so the picture stretches instead of going black.
+    if (!Renderer_Resize(w, h))
+        hal::dout << "Renderer_Resize failed; keeping the previous HDR targets" << std::endl;
+    UI::Resize((int)w, (int)h);
     Mouse_RefreshClipRect();
 }
 

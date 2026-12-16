@@ -18,6 +18,7 @@
 #include "system_timer.h"
 #include <sstream>
 #include "polygon.h"
+#include "renderer.h"
 #include "DirectXMath.h"
 #include "key_logger.h"
 #include "mouse.h"
@@ -173,7 +174,21 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR lp
 
 	SystemTimer_Initialize();
 
-	Direct3D_Initialize(hWnd);
+	if (!Direct3D_Initialize(hWnd)) {
+		// Direct3D_Initialize logged the specific failure. In capture mode report
+		// to stderr instead of showing a dialog; exit non-zero either way.
+		if (captureOptions.captureRequested) {
+			const char* message = "[d3d] Direct3D_Initialize failed\n";
+			OutputDebugStringA(message);
+			std::fputs(message, stderr);
+			std::fflush(stderr);
+		} else {
+			MessageBoxW(hWnd,
+				L"Failed to initialize Direct3D (device, swap chain or back-buffer view).",
+				L"TriggerOn: Direct3D_Initialize failed", MB_OK | MB_ICONERROR);
+		}
+		return 1;
+	}
 
 	// Bind the capture window and probe the D3D debug-layer queue before the first frame.
 	FrameCapture_Initialize(hWnd, captureOptions);
@@ -185,6 +200,23 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR lp
 	Audio_Initialize();
 
 	Shader_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
+
+	// HDR renderer owns the scene colour/depth targets and the tone-map pass.
+	// Must exist before the first frame and before Display::Update can resize.
+	if (!Renderer_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext())) {
+		if (FrameCapture_IsActive()) {
+			const char* message = "[renderer] Renderer_Initialize failed\n";
+			OutputDebugStringA(message);
+			std::fputs(message, stderr);
+			std::fflush(stderr);
+		} else {
+			MessageBox(hWnd,
+				"The HDR renderer failed to initialize (fullscreen/tonemap shader or HDR/depth target creation).",
+				"TriggerOn: Renderer_Initialize failed",
+				MB_OK | MB_ICONERROR);
+		}
+		return -1;
+	}
 
 	Shader_3D_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
@@ -380,6 +412,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR lp
 	// --resize-at.
 	unsigned long capture_frame = 0;
 	double fps = 0.0;
+	// Log-once state for back-buffer loss/recovery (see the frame loop).
+	bool backBufferLost = false;
 
 
 	MSG msg;
@@ -407,6 +441,41 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR lp
 
 			elapsed_time = current_time - exec_last_time;
 			exec_last_time = current_time;
+
+			// No drawable back-buffer view: skip the frame and retry at the current
+			// client size each frame. Calling Direct3D_Resize directly bypasses
+			// Display::OnWindowResize's same-size guard, which would suppress the
+			// retry.
+			if (!Direct3D_HasBackBuffer())
+			{
+				if (!backBufferLost)
+				{
+					backBufferLost = true;
+					hal::dout << "[d3d] back-buffer view lost; skipping frames until it can be reacquired" << std::endl;
+				}
+
+				RECT client{};
+				if (GetClientRect(hWnd, &client))
+				{
+					const int cw = client.right - client.left;
+					const int ch = client.bottom - client.top;
+					if (cw > 0 && ch > 0)
+						Direct3D_Resize(static_cast<unsigned int>(cw), static_cast<unsigned int>(ch));
+				}
+
+				if (Direct3D_HasBackBuffer())
+				{
+					backBufferLost = false;
+					const unsigned int bw = Direct3D_GetBackBufferWidth();
+					const unsigned int bh = Direct3D_GetBackBufferHeight();
+					hal::dout << "[d3d] back-buffer view recovered (" << bw << "x" << bh << ")" << std::endl;
+					Display::PublishBackBufferSize();
+				}
+				else
+				{
+					continue;
+				}
+			}
 
 			KeyLogger_Update();
 			MSLogger_Update();
@@ -482,6 +551,20 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR lp
 			// Before Direct3D_Clear, so a swap-chain resize lands before this
 			// frame's draw.
 			Display::Update(elapsed_time);
+
+			// A resize this frame may have lost the back-buffer view; skip drawing
+			// and let the next iteration retry.
+			if (!Direct3D_HasBackBuffer())
+			{
+				if (!backBufferLost)
+				{
+					backBufferLost = true;
+					hal::dout << "[d3d] back-buffer view lost; skipping frames until it can be reacquired" << std::endl;
+				}
+				frame_count++;
+				capture_frame++;
+				continue;
+			}
 
 			Direct3D_Clear();
 
@@ -591,6 +674,9 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR lp
 	Shader_3D_Ani_Finalize();
 
 	Polygon_Finalize();
+
+	// Renderer resources before the device/context they were created on.
+	Renderer_Finalize();
 
 	Direct3D_Finalize();
 
