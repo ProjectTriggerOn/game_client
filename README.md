@@ -168,6 +168,50 @@ different version refuses the peer with `DisconnectReason::VERSION_MISMATCH`, an
 the HUD says "Version mismatch — update the client" instead of showing an empty
 world. A full server refuses with `SERVER_FULL` ("Server full").
 
+## Controls
+
+### Gameplay
+
+| Input | Action |
+|-------|--------|
+| `W` `A` `S` `D` | Move |
+| Mouse | Look |
+| `Space` | Jump |
+| `Left Shift` (hold) | Sprint |
+| Left mouse (hold) | Fire (full-auto) |
+| Right mouse (hold) | Aim down sights |
+| `R` | Reload |
+| `E` | Inspect weapon |
+| `Tab` (hold) | Scoreboard |
+| `Esc` | Pause menu |
+| `F1` | Netcode overlay (see below) |
+
+### Menus
+
+| Input | Action |
+|-------|--------|
+| Left mouse | Confirm |
+| `Esc` | Paused: resume · Settings: back |
+
+### Level editor (`[debug].start_scene = "editor"`, Debug builds only)
+
+| Input | Action |
+|-------|--------|
+| `Left Alt` + mouse drag | Orbit (left) · pan (middle) · dolly (right) |
+| Mouse wheel | Dolly (no `Alt` needed) |
+| `Q` `W` `E` `R` | Select · Move · Rotate · Scale tool |
+| `B` | Drop a 1×1×1 box brush at the cursor's ground hit, grid-snapped |
+| `N` | Drop the current catalog model at the cursor and seed its collider |
+| `[` `]` | Previous / next model in the catalog |
+| `Left Ctrl` (hold) | Invert grid snapping |
+| `F` | Frame the selection |
+| `A` | Frame the whole map |
+| `Delete` | Delete the selection |
+| `Ctrl` + `Z` / `Y` | Undo / redo |
+| `F9` / `F10` | Save / reload the `.map` |
+
+### UI sandbox (`[debug].start_scene = "ui_test"`)
+
 `F5` title · `F6` HUD · `F7` pause · `F8` settings.
 
 ### The F1 netcode overlay
@@ -194,6 +238,10 @@ a text readout of:
 - **Remotes**: one line per remote player: team, `INTERP` / `EXTRAP` /
   `NODATA`, the newest tick its timeline holds, and how far the render tick
   trails it.
+
+## Runtime Files
+
+Unzipped artifact layout:
 
 ```
 TriggerOn.exe
