@@ -129,7 +129,7 @@ max_fps       = 0            # フレーム上限、0 = 無制限
 reticle_scale = 2.5          # レッドドットの表示倍率（即時反映）
 
 [log]
-enabled = true
+enabled = false
 root    = "logs"
 
 [debug]

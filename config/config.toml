@@ -54,7 +54,7 @@ reticle_scale = 2.5
 # Each run writes to "<root>/<YYYY-MM-DD_HH-MM-SS>/", one file per category
 # (jump.log, corr.log, ...). A relative root is exe-relative in Release builds.
 [log]
-enabled = true
+enabled = false
 root    = "logs"
 
 [debug]

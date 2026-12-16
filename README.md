@@ -127,7 +127,7 @@ max_fps       = 0            # frame cap; 0 = uncapped
 reticle_scale = 2.5          # red-dot size multiplier on the authored quad (live)
 
 [log]
-enabled = true
+enabled = false
 root    = "logs"
 
 [debug]
