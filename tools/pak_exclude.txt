@@ -1,3 +1,0 @@
-# Asset paths left out of the pack.
-# One repo-relative path per line; '#' starts a comment.
-resource/texture/cube_tex.png
