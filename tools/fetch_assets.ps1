@@ -3,19 +3,25 @@
 #   pwsh tools\fetch_assets.ps1
 #   pwsh tools\fetch_assets.ps1 -Client ..\old-checkout
 #   pwsh tools\fetch_assets.ps1 -Tag v1.0.0
+#   pwsh tools\fetch_assets.ps1 -Source ..\game.pak
+#   pwsh tools\fetch_assets.ps1 -Zip ..\TriggerOn-v1.0.0.zip
 #
 # A checkout older than this script can run it from a newer checkout with
 # -Client <path>, or by copying the script into the older checkout.
 #
-# The released pack holds a manifest for every client commit that can read it,
-# so one download serves them all; this checkout's assets.lock selects its
-# manifest and is checked before the file replaces resource\game.pak.
+# The pack ships inside the TriggerOn-<tag>.zip release asset; the script
+# extracts only resource\game.pak from it. The released pack holds a manifest
+# for every client commit that can read it, so one download serves them all;
+# this checkout's assets.lock selects its manifest and is checked before the
+# file replaces resource\game.pak.
 param(
     [string]$Client = (Get-Location).Path,
     [string]$Repository = 'ProjectTriggerOn/game_client',
     [string]$Tag = 'latest',
     # Local pak path for testing without a release download.
-    [string]$Source = ''
+    [string]$Source = '',
+    # Local release zip path for testing without a release download.
+    [string]$Zip = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -115,6 +121,38 @@ function Assert-PakForLock {
     }
 }
 
+function Expand-PakFromZip {
+    param(
+        [Parameter(Mandatory = $true)][string]$ZipPath,
+        [Parameter(Mandatory = $true)][string]$Destination
+    )
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        # Compress-Archive on Windows PowerShell uses backslashes; normalise both.
+        $entry = $zip.Entries | Where-Object {
+            $_.FullName.Replace('\', '/') -ieq 'resource/game.pak'
+        } | Select-Object -First 1
+        if (-not $entry) {
+            throw "Zip does not contain resource/game.pak: $ZipPath"
+        }
+        $entryStream = $entry.Open()
+        try {
+            $output = [System.IO.File]::Create($Destination)
+            try {
+                $entryStream.CopyTo($output)
+            } finally {
+                $output.Dispose()
+            }
+        } finally {
+            $entryStream.Dispose()
+        }
+    } finally {
+        $zip.Dispose()
+    }
+}
+
 if (-not (Test-Path -LiteralPath $Client -PathType Container)) {
     throw "Client directory not found: $Client"
 }
@@ -134,11 +172,25 @@ if (-not (Test-Path -LiteralPath $resourceDir -PathType Container)) {
 }
 $destination = Join-Path $resourceDir 'game.pak'
 $temporary = Join-Path $resourceDir ("game.pak." + [Guid]::NewGuid().ToString('N') + '.tmp')
+$temporaryZip = ''
+
+if ($Source -and $Zip) {
+    throw 'Use either -Source or -Zip, not both.'
+}
 
 try {
     if ($Source) {
+        if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) {
+            throw "Pak file not found: $Source"
+        }
         $sourcePath = (Resolve-Path -LiteralPath $Source).Path
         Copy-Item -LiteralPath $sourcePath -Destination $temporary
+    } elseif ($Zip) {
+        if (-not (Test-Path -LiteralPath $Zip -PathType Leaf)) {
+            throw "Zip file not found: $Zip"
+        }
+        $zipPath = (Resolve-Path -LiteralPath $Zip).Path
+        Expand-PakFromZip -ZipPath $zipPath -Destination $temporary
     } else {
         if ($PSVersionTable.PSVersion.Major -lt 6) {
             [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -160,22 +212,30 @@ try {
         } catch {
             throw "Cannot read release '$Tag' of $Repository from GitHub: $($_.Exception.Message)"
         }
-        $asset = $release.assets | Where-Object { $_.name -eq 'game.pak' } | Select-Object -First 1
+        $releaseTag = $release.tag_name
+        if (-not $releaseTag) { $releaseTag = $Tag }
+        $assetName = "TriggerOn-$releaseTag.zip"
+        $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
         if (-not $asset) {
-            throw "Release '$Tag' of $Repository has no game.pak asset."
+            throw "Release '$Tag' of $Repository has no $assetName asset."
         }
+        $temporaryZip = Join-Path $resourceDir ("release." + [Guid]::NewGuid().ToString('N') + '.zip.tmp')
         $ProgressPreference = 'SilentlyContinue'
         try {
-            Invoke-WebRequest -Uri $asset.browser_download_url -Headers @{ 'User-Agent' = 'TriggerOn-fetch-assets' } -OutFile $temporary -UseBasicParsing
+            Invoke-WebRequest -Uri $asset.browser_download_url -Headers @{ 'User-Agent' = 'TriggerOn-fetch-assets' } -OutFile $temporaryZip -UseBasicParsing
         } catch {
-            throw "Downloading game.pak from release '$Tag' failed: $($_.Exception.Message)"
+            throw "Downloading $assetName from release '$Tag' failed: $($_.Exception.Message)"
         }
+        Expand-PakFromZip -ZipPath $temporaryZip -Destination $temporary
     }
     Assert-PakForLock -Path $temporary -Lock $lock
     Move-Item -LiteralPath $temporary -Destination $destination -Force
 } finally {
     if (Test-Path -LiteralPath $temporary) {
         Remove-Item -LiteralPath $temporary -Force
+    }
+    if ($temporaryZip -and (Test-Path -LiteralPath $temporaryZip)) {
+        Remove-Item -LiteralPath $temporaryZip -Force
     }
 }
 

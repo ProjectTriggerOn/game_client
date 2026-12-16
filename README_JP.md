@@ -28,7 +28,7 @@ Direct3D 11 / Win32 ベースのマルチプレイヤー FPS ゲームクライ�
 - **OS**: Windows 10 以降
 - **IDE**: Visual Studio 2022（プラットフォームツールセット v143）
 - **C++ 規格**: C++17
-- **Ultralight SDK 1.4.0**（win-x64）: `ThirdParty/ultralight/` に同梱（`include/`・`lib/`・`resources/`）。4 つのランタイム DLL（`Ultralight.dll`・`UltralightCore.dll`・`WebCore.dll`・`AppCore.dll`）を `ThirdParty/ultralight/bin/` に置く必要があります（ポストビルドで実行ファイルの隣にコピーされます）。SDK は <https://ultralig.ht/> から取得してください。
+- **Ultralight SDK 1.4.0**（win-x64）: `tools\fetch_ultralight.ps1` が `ThirdParty/ultralight/` に取得します。4 つのランタイム DLL（`Ultralight.dll`・`UltralightCore.dll`・`WebCore.dll`・`AppCore.dll`）は `ThirdParty/ultralight/bin/` に置かれ、ポストビルドで実行ファイルの隣にコピーされます。SDK はスクリプトまたは <https://ultralig.ht/> から取得できます。
 
 ## ビルド
 
@@ -42,6 +42,14 @@ Direct3D 11 / Win32 ベースのマルチプレイヤー FPS ゲームクライ�
 msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 ```
 
+**初回ビルド前**に、リポジトリのルートで取得スクリプトを一度だけ実行します:
+
+```
+pwsh tools\fetch_ultralight.ps1
+```
+
+スクリプトは公式の 1.4.0 SDK をダウンロードしてチェックサムを検証し、`ThirdParty/ultralight/` に展開します。SDK を使用すると Ultralight Free License Agreement（`ThirdParty/ultralight/license/LICENSE.txt`）に同意したものとみなされます。スクリプトがまだない古いチェックアウトでは、新しいチェックアウトから `-Client <path>` を付けて実行するか、スクリプトをコピーして使います。
+
 ポストビルドステップでは以下を行います。
 
 - HLSL シェーダーを `.cso` にコンパイル（UI 合成用の `ui_vs` / `ui_ps` を含む）し、`resource/shader/` にコピー
@@ -54,13 +62,13 @@ msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 
 ライセンス素材のモデル・テクスチャ・音声（Low Poly Shooter Pack とその他の入手元の一部のファイル）はこのリポジトリに含まれていません。素材がなくてもビルド・実行はできます。足りないモデルは代替素材として実寸の箱で描画され、一人称の腕と武器は表示されず、空は単色になり、音は鳴りません。代替素材は `resource/fallback/` にあり、`tools/gen_fallback_assets.py` と `tools/fallback_bounds.cpp` で生成しています。足りないファイルはログが有効な場合に `logs/<timestamp>/asset.log` に一度ずつ記録されます。
 
-ライセンス素材を使って遊ぶには、各リリースで公開している変換済みパックをダウンロードします。
+ライセンス素材を使って遊ぶには、リリース zip（`TriggerOn-<tag>.zip`）から変換済みパックを取り出します。
 
 ```
 pwsh tools\fetch_assets.ps1
 ```
 
-スクリプトはこのリポジトリの最新 GitHub リリースから `game.pak` を取得して `resource/game.pak` に置き、このチェックアウトの `assets.lock` に対応するマニフェストがあることを確認します。1 つのリリースパックが `Core/asset_files.cpp` を含むすべてのクライアントコミットに対応します。スクリプトがまだない古いコミットでは、新しいチェックアウトから `-Client <path>` を付けて実行するか、スクリプトをコピーして使います。
+スクリプトはこのリポジトリの最新 GitHub リリースの zip をダウンロードし、その中の `resource/game.pak` だけを取り出して `resource/game.pak` に置き、このチェックアウトの `assets.lock` に対応するマニフェストがあることを確認します。リリースに単独の `game.pak` は公開されていません。1 つのリリースパックが `Core/asset_files.cpp` を含むすべてのクライアントコミットに対応します。スクリプトがまだない古いコミットでは、新しいチェックアウトから `-Client <path>` を付けて実行するか、スクリプトをコピーして使います。
 
 非公開リポジトリ `game_assets` にアクセスできる場合は、このリポジトリの隣に clone し、クライアント側で次を実行します。
 
@@ -391,3 +399,5 @@ ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 - **toml++**: 設定ファイルのパース
 - **Ultralight**: HTML/CSS による UI 描画
 - **DirectXTK `WICTextureLoader11`**（Microsoft, MIT）: WIC 画像を D3D11 テクスチャとして読み込み（`Graphics/`）
+
+サードパーティのライセンス文は `THIRD_PARTY_NOTICES.md` にあり、Ultralight のライセンスファイル（`LICENSE.txt`・`EULA.txt`・`NOTICES.md`）は各リリースの `licenses/ultralight/` に同梱されます。

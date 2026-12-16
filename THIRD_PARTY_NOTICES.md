@@ -6,8 +6,8 @@ This file lists third-party software, fonts, data bundles, and asset packs inclu
 
 ## 1. Ultralight SDK
 
-- **Location in repository:** `ThirdParty/ultralight/` (`bin/`, `include/`, `lib/`, `resources/`)
-- **Shipped release files:** `bin/Ultralight.dll`, `bin/UltralightCore.dll`, `bin/WebCore.dll`, `bin/AppCore.dll`, `resource/ultralight/resources/icudt67l.dat`, `resource/ultralight/resources/cacert.pem`
+- **Location in repository:** Not in this repository; `tools/fetch_ultralight.ps1` fetches the SDK into `ThirdParty/ultralight/` (`bin/`, `include/`, `lib/`, `resources/`, `license/`) for local builds
+- **Shipped release files:** `bin/Ultralight.dll`, `bin/UltralightCore.dll`, `bin/WebCore.dll`, `bin/AppCore.dll`, `resource/ultralight/resources/icudt67l.dat`, `resource/ultralight/resources/cacert.pem`, `licenses/ultralight/LICENSE.txt`, `licenses/ultralight/EULA.txt`, `licenses/ultralight/NOTICES.md`
 - **Version:** `1.4.0` (Free Edition, SDK build `1.4.0.1b4b800`, WebKit `615.1.18.100.1`)
 - **Upstream URL:** <https://ultralig.ht/>
 - **LGPL source repositories (WebCore, AppCore):** <https://github.com/ultralight-ux/WebCore> and <https://github.com/ultralight-ux/AppCore>
@@ -2114,8 +2114,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## 12. Low Poly Shooter Pack (Runtime Assets in `game.pak` Only)
 
-- **Location in repository:** Not present in this repository (excluded and stored separately in private `game_assets`; cooked into `resource/game.pak` for release builds)
+- **Location in repository:** Not present in this repository (excluded and stored separately in private `game_assets`; cooked into `resource/game.pak` for release builds and shipped only inside the `TriggerOn-<tag>.zip` release asset, not as a standalone download)
 - **Vendor:** Infima Games
 - **Storefront URL:** <https://assetstore.unity.com/packages/templates/systems/low-poly-shooter-pack-v4-3-54947> (also published as v6.0 on Fab at <https://www.fab.com/listings/90ba076a-dc9a-4782-9ac8-dc2ed4f06405>)
 - **License:** Standard Unity Asset Store EULA (<https://unity.com/legal/as-terms>, Appendix 1)
-- **Notice:** Character, weapon, prop, and audio assets cooked into `resource/game.pak` originate from Infima Games' Low Poly Shooter Pack and remain the intellectual property of Infima Games. They are licensed solely as embedded components of TriggerOn and may not be extracted, copied, redistributed standalone, resold, or used for AI/ML model training.
+- **Notice:** Character, weapon, prop, and audio assets cooked into `resource/game.pak` originate from Infima Games' Low Poly Shooter Pack and remain the intellectual property of Infima Games. They are licensed solely as embedded components of TriggerOn, ship only inside the release zip, and may not be extracted, copied, redistributed standalone, resold, or used for AI/ML model training.

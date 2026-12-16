@@ -82,6 +82,26 @@ jobs:
         shell: pwsh
         run: python tools/test_asset_files.py --assets _assets --verify resource\game.pak --since $env:ASSET_SINCE
 
+      # The SDK is not in the repository; the build needs its headers and import
+      # libraries and the post-build step copies its DLLs and resources.
+      - name: Cache Ultralight SDK archive
+        id: cache-ultralight
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ultralight-1.4.0-win64.7z
+          key: ultralight-sdk-1.4.0-win-x64-136d5d166da07b2029d915cc3c809288e56dd0bce0f0e54c5102f3ed16ce385a
+
+      - name: Fetch Ultralight SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'ultralight-1.4.0-win64.7z'
+          if (-not (Test-Path -LiteralPath $archive)) {
+            $ProgressPreference = 'SilentlyContinue'
+            Invoke-WebRequest -Uri 'https://ultralig.ht/api/v1/sdk/download?platform=windows-x64&version=1.4.0' -OutFile $archive -UseBasicParsing
+          }
+          & ./tools/fetch_ultralight.ps1 -Archive $archive
+
       - name: Build Release
         run: msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 
@@ -91,12 +111,13 @@ jobs:
           # Any missing source or copy error aborts the run before a broken ZIP
           # is published.
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path release\bin, release\config | Out-Null
+          New-Item -ItemType Directory -Force -Path release\bin, release\config, release\licenses\ultralight | Out-Null
 
           # App binary at the root, every DLL in bin\ (the exe adds bin\ to its
           # DLL search path at startup, see main.cpp).
           Copy-Item x64\Release\TriggerOn.exe      release\
           Copy-Item THIRD_PARTY_NOTICES.md         release\
+          Copy-Item ThirdParty\ultralight\license\* release\licenses\ultralight\
           Copy-Item assimp-vc143-mt.dll            release\bin\
           Copy-Item x64\Release\Ultralight.dll     release\bin\
           Copy-Item x64\Release\UltralightCore.dll release\bin\
@@ -153,6 +174,7 @@ jobs:
           $required = @(
             'release\TriggerOn.exe',
             'release\THIRD_PARTY_NOTICES.md',
+            'release\licenses\ultralight\NOTICES.md',
             'release\bin\assimp-vc143-mt.dll',
             'release\bin\Ultralight.dll',
             'release\bin\UltralightCore.dll',
@@ -191,7 +213,6 @@ jobs:
         with:
           files: |
             TriggerOn-${{ github.ref_name }}.zip
-            resource/game.pak
           generate_release_notes: true
           # A tag containing '-' (v1.0.0-rc1, v2.0.0-beta) publishes as a
           # pre-release instead of becoming the public "Latest" download.

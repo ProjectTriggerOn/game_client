@@ -28,7 +28,7 @@ The authoritative server is [game_server](https://github.com/ProjectTriggerOn/ga
 - **OS**: Windows 10 or later
 - **IDE**: Visual Studio 2022 (platform toolset v143)
 - **C++ Standard**: C++17
-- **Ultralight SDK 1.4.0** (win-x64), vendored under `ThirdParty/ultralight/` (`include/`, `lib/`, `resources/`). The four runtime DLLs (`Ultralight.dll`, `UltralightCore.dll`, `WebCore.dll`, `AppCore.dll`) must be in `ThirdParty/ultralight/bin/`; the post-build step copies them next to the executable. Get the SDK from <https://ultralig.ht/>.
+- **Ultralight SDK 1.4.0** (win-x64), fetched into `ThirdParty/ultralight/` by `tools\fetch_ultralight.ps1`; the four runtime DLLs (`Ultralight.dll`, `UltralightCore.dll`, `WebCore.dll`, `AppCore.dll`) live in `ThirdParty/ultralight/bin/` and the post-build step copies them next to the executable. Get the SDK with the script or from <https://ultralig.ht/>.
 
 ## Build
 
@@ -42,6 +42,14 @@ Open `TriggerOn.sln`, select **Release | x64**, and build the solution.
 msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 ```
 
+**Before the first build**, run the fetch script once from the repository root:
+
+```
+pwsh tools\fetch_ultralight.ps1
+```
+
+The script downloads the official 1.4.0 SDK, verifies its checksum, and installs it into `ThirdParty/ultralight/`. Using the SDK accepts the Ultralight Free License Agreement (`ThirdParty/ultralight/license/LICENSE.txt`). A checkout older than the script can use it from a newer one with `-Client <path>`, or copy the script into its own tree.
+
 The post-build step:
 
 - compiles the HLSL shaders to `.cso` (including the UI compositing shaders `ui_vs`/`ui_ps`) and copies them to `resource/shader/`,
@@ -52,13 +60,13 @@ The post-build step:
 
 The licensed models, textures and audio (Low Poly Shooter Pack and a few files from other sources) are not in this repository. Without them the game still builds and runs on the fallback stand-ins: missing models draw as boxes of their real size, the first-person arms and weapon are hidden, the sky is plain and there is no sound. The stand-ins live in `resource/fallback/`, made by `tools/gen_fallback_assets.py` and `tools/fallback_bounds.cpp`, and each missing file is logged once to `logs/<timestamp>/asset.log` when logging is enabled.
 
-To play with the licensed assets, download the cooked pack that every release publishes:
+To play with the licensed assets, extract the cooked pack from the release zip (`TriggerOn-<tag>.zip`):
 
 ```
 pwsh tools\fetch_assets.ps1
 ```
 
-The script downloads `game.pak` from the latest GitHub release of this repository into `resource/game.pak` and checks that it has a manifest for the checkout's `assets.lock`. One released pack serves every client commit that has `Core/asset_files.cpp`. A checkout older than the script can use it from a newer one with `-Client <path>`, or copy the script into its own tree.
+The script downloads the latest release zip of this repository from GitHub, extracts only `resource/game.pak` into `resource/game.pak`, and checks that the pack has a manifest for the checkout's `assets.lock`. The release publishes no standalone `game.pak` asset. One released pack serves every client commit that has `Core/asset_files.cpp`. A checkout older than the script can use it from a newer one with `-Client <path>`, or copy the script into its own tree.
 
 With access to the private `game_assets` repository, clone it next to this one and run, from the client checkout:
 
@@ -396,3 +404,5 @@ Third-party assets and libraries used in this project:
 - **toml++**: configuration parsing
 - **Ultralight**: HTML/CSS UI rendering
 - **DirectXTK `WICTextureLoader11`** (Microsoft, MIT): WIC image loading into D3D11 textures (`Graphics/`)
+
+Third-party licence texts are in `THIRD_PARTY_NOTICES.md`; the Ultralight licence files (`LICENSE.txt`, `EULA.txt`, `NOTICES.md`) ship in `licenses/ultralight/` of each release.

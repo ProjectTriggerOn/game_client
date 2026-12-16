@@ -386,11 +386,9 @@ ultralight.log
 # Editor scratch saves (F9/F10)
 resource/maps/_editor_*.map
 
-# Ultralight runtime DLLs are vendored under ThirdParty/ultralight/bin/. The
-# generic "[Bb]in/" rule above would otherwise ignore them; re-include so a
-# fresh clone builds and runs without manually copying the SDK's bin/ DLLs.
-!ThirdParty/ultralight/bin/
-!ThirdParty/ultralight/bin/*.dll
+# Ultralight SDK is fetched into ThirdParty/ultralight/ by
+# tools/fetch_ultralight.ps1 and is not tracked.
+ThirdParty/ultralight/
 *.pak
 
 # Worktrees
