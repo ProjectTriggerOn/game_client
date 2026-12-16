@@ -42,7 +42,6 @@ void Texture_Finalize(void)
 int Texture_LoadFromFile(const wchar_t* pFilename)
 {
 
-	//既に読み込んだファイルはスキップ
 	for (int i = 0; i < MAX_TEXTURES; ++i) {
 		if (g_Textures[i].filename == pFilename) {
 			return i;
