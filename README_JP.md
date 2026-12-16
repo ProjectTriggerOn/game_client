@@ -52,7 +52,7 @@ msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 
 ## 素材
 
-ライセンス素材のモデル・テクスチャ・音声（Low Poly Shooter Pack とその他の入手元の一部のファイル）はこのリポジトリに含まれていません。素材がなくてもビルド・実行はできます。足りないモデルは代替素材として実寸の箱で描画され、一人称の腕と武器は表示されず、空は単色になり、音は鳴りません。代替素材は `resource/fallback/` にあり、`tools/gen_fallback_assets.py` と `tools/fallback_bounds.cpp` で生成しています。足りないファイルは `logs/<timestamp>/asset.log` に一度ずつ記録されます。
+ライセンス素材のモデル・テクスチャ・音声（Low Poly Shooter Pack とその他の入手元の一部のファイル）はこのリポジトリに含まれていません。素材がなくてもビルド・実行はできます。足りないモデルは代替素材として実寸の箱で描画され、一人称の腕と武器は表示されず、空は単色になり、音は鳴りません。代替素材は `resource/fallback/` にあり、`tools/gen_fallback_assets.py` と `tools/fallback_bounds.cpp` で生成しています。足りないファイルはログが有効な場合に `logs/<timestamp>/asset.log` に一度ずつ記録されます。
 
 ライセンス素材を使って遊ぶには、各リリースで公開している変換済みパックをダウンロードします。
 
@@ -112,17 +112,21 @@ remote_host = "127.0.0.1"
 window_width  = 1920
 window_height = 1080
 
+[input]
+# マウス操作。即時反映されます。
+sensitivity = 0.002    # マウス入力 1 カウントあたりの回転角（ラジアン）
+invert_y    = true     # 垂直方向の視点移動を反転
+
 [display]
 # mode / width / height / monitor_index は設定画面の APPLY で適用され、15 秒以内に
 # 確定しなければ自動で元に戻ります（黒画面になるモードでも復帰できます）。
-# vsync / fov / max_fps は即時反映です。
+# vsync / max_fps は即時反映です。
 mode          = "windowed"   # "windowed" | "borderless" | "exclusive"
 width         = 1920         # 0 = ネイティブ / 自動
 height        = 1080
 aspect_ratio  = "all"        # UI 側のフィルタのみ: "all" | "16:9" | "16:10" | "21:9" | "4:3"
 monitor_index = 0            # DXGI 出力インデックス（0 = プライマリ）
 vsync         = true
-fov           = 90.0         # FPS カメラの垂直 FOV（度）
 max_fps       = 0            # フレーム上限、0 = 無制限
 
 [weapon]
@@ -159,7 +163,7 @@ ambient = 0.5
 | モード | 説明 | サーバー要否 |
 |--------|------|-------------|
 | `mock` | インプロセスのモックサーバー。オフラインでもそのまま遊べます | 不要 |
-| `local` | ENet UDP で `127.0.0.1` に接続 | 要（ローカル） |
+| `local` | ENet UDP で `local_host` に接続 | 要（ローカル） |
 | `remote` | ENet UDP で `remote_host` に接続 | 要（リモート） |
 
 `local` / `remote` では ENet ホストは起動時に初期化されますが、**接続はしません**。
