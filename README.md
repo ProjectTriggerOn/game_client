@@ -50,7 +50,7 @@ The post-build step:
 
 ## Assets
 
-The licensed models, textures and audio (Low Poly Shooter Pack and a few files from other sources) are not in this repository. Without them the game still builds and runs on the fallback stand-ins: missing models draw as boxes of their real size, the first-person arms and weapon are hidden, the sky is plain and there is no sound. The stand-ins live in `resource/fallback/`, made by `tools/gen_fallback_assets.py` and `tools/fallback_bounds.cpp`, and each missing file is logged once to `logs/<timestamp>/asset.log`.
+The licensed models, textures and audio (Low Poly Shooter Pack and a few files from other sources) are not in this repository. Without them the game still builds and runs on the fallback stand-ins: missing models draw as boxes of their real size, the first-person arms and weapon are hidden, the sky is plain and there is no sound. The stand-ins live in `resource/fallback/`, made by `tools/gen_fallback_assets.py` and `tools/fallback_bounds.cpp`, and each missing file is logged once to `logs/<timestamp>/asset.log` when logging is enabled.
 
 To play with the licensed assets, download the cooked pack that every release publishes:
 
@@ -110,24 +110,28 @@ remote_host = "127.0.0.1"
 window_width  = 1920
 window_height = 1080
 
+[input]
+# Mouse look. Applies live.
+sensitivity = 0.002    # radians per mouse count
+invert_y    = true     # invert vertical mouse look
+
 [display]
 # mode/width/height/monitor_index apply through the settings page APPLY button
 # and revert automatically after 15s if not confirmed (a black-screen mode
-# restores itself). vsync/fov/max_fps apply live.
+# restores itself). vsync/max_fps apply live.
 mode          = "windowed"   # "windowed" | "borderless" | "exclusive"
 width         = 1920         # 0 = native/auto
 height        = 1080
 aspect_ratio  = "all"        # UI filter only: "all" | "16:9" | "16:10" | "21:9" | "4:3"
 monitor_index = 0            # DXGI output index (0 = primary)
 vsync         = true
-fov           = 90.0         # FPS camera vertical FOV, in degrees
 max_fps       = 0            # frame cap; 0 = uncapped
 
 [weapon]
 reticle_scale = 2.5          # red-dot size multiplier on the authored quad (live)
 
 [log]
-enabled = true
+enabled = false
 root    = "logs"
 
 [debug]
@@ -157,7 +161,7 @@ ambient = 0.5
 | Mode | Description | Server required |
 |------|-------------|-----------------|
 | `mock` | In-process mock server; the game is fully playable offline | No |
-| `local` | ENet UDP to `127.0.0.1` | Yes (local) |
+| `local` | ENet UDP to `local_host` | Yes (local) |
 | `remote` | ENet UDP to `remote_host` | Yes (remote) |
 
 In `local` / `remote` the ENet host comes up at launch but **does not connect**.

@@ -268,7 +268,7 @@ void SceneEditor_Initialize()
 
 void SceneEditor_Finalize()
 {
-    // Pairs with Camera_Initialize so the constant buffers and debug text don't leak.
+    // Pairs with Camera_Initialize so the constant buffers don't leak.
     Camera_Finalize();
     ModelCatalog_Finalize();
 }

@@ -17,7 +17,6 @@
 #include <thread>
 #include "system_timer.h"
 #include <sstream>
-#include "polygon.h"
 #include "DirectXMath.h"
 #include "key_logger.h"
 #include "mouse.h"
@@ -172,8 +171,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	Sampler_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
 	Texture_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
-
-	Polygon_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
 	Sprite_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
@@ -523,8 +520,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	Grid_Finalize();
 
 	Shader_3D_Ani_Finalize();
-
-	Polygon_Finalize();
 
 	Direct3D_Finalize();
 

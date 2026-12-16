@@ -43,7 +43,7 @@ namespace
 		const XMVECTOR t2 = XMVector3Cross(n, t1);
 
 		// Basis axes go in the matrix ROWS; with column packing floor decals
-		// render standing up. ImpactFx_Draw uses CULL_NONE, so winding doesn't matter.
+		// render standing up.
 		const XMMATRIX w = XMMatrixSet(
 			XMVectorGetX(t1), XMVectorGetY(t1), XMVectorGetZ(t1), 0.0f,
 			XMVectorGetX(t2), XMVectorGetY(t2), XMVectorGetZ(t2), 0.0f,

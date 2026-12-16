@@ -1,5 +1,5 @@
 // Exposes PageSettings = { onEnter, onExit }. Two kinds of settings:
-//   - Live (sensitivity, invert_y, vsync, fov, max_fps, aspect filter): applied
+//   - Live (sensitivity, invert_y, vsync, max_fps, aspect filter): applied
 //     immediately via game.setConfig. SAVE persists the user layer to
 //     user_settings.toml.
 //   - Display mode / resolution / monitor: a bad mode can black-screen, so they

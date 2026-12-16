@@ -201,7 +201,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		// blocks the frame loop. On cancel the policy restores it next frame.
 		Mouse_SetMode(MOUSE_POSITION_MODE_ABSOLUTE);
 		Mouse_SetVisible(true);
-		if (MessageBoxW(hWnd, L"exit?", L"Over", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON1) == IDOK) {
+		if (MessageBoxW(hWnd, L"Are you sure you want to quit?", L"TriggerOn", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON1) == IDOK) {
 			DestroyWindow(hWnd);
 		}
 		break;
