@@ -50,7 +50,15 @@ The post-build step:
 
 ## Assets
 
-The licensed models, textures and audio (Low Poly Shooter Pack and a few files from other sources) are not in this repository. Without them the game still builds and runs: missing models draw as boxes of their real size, the first-person arms and weapon are hidden, the sky is plain and there is no sound. The stand-ins live in `resource/fallback/`, made by `tools/gen_fallback_assets.py` and `tools/fallback_bounds.cpp`, and each missing file is logged once to `logs/<timestamp>/asset.log`.
+The licensed models, textures and audio (Low Poly Shooter Pack and a few files from other sources) are not in this repository. Without them the game still builds and runs on the fallback stand-ins: missing models draw as boxes of their real size, the first-person arms and weapon are hidden, the sky is plain and there is no sound. The stand-ins live in `resource/fallback/`, made by `tools/gen_fallback_assets.py` and `tools/fallback_bounds.cpp`, and each missing file is logged once to `logs/<timestamp>/asset.log`.
+
+To play with the licensed assets, download the cooked pack that every release publishes:
+
+```
+pwsh tools\fetch_assets.ps1
+```
+
+The script downloads `game.pak` from the latest GitHub release of this repository into `resource/game.pak` and checks that it has a manifest for the checkout's `assets.lock`. One released pack serves every client commit that has `Core/asset_files.cpp`. A checkout older than the script can use it from a newer one with `-Client <path>`, or copy the script into its own tree.
 
 With access to the private `game_assets` repository, clone it next to this one and run, from the client checkout:
 
@@ -58,7 +66,7 @@ With access to the private `game_assets` repository, clone it next to this one a
 pwsh ..\game_assets\link.ps1
 ```
 
-`assets.lock` names the `game_assets` commit each client commit was built against, so run the script again after switching commits. The release workflow does the same, using the `ASSETS_TOKEN` secret.
+`assets.lock` names the `game_assets` commit each client commit was built against, so run the script again after switching commits. This places the loose original files in `resource\` for development and cooking. The release workflow builds the cooked pack from the same repository using the `ASSETS_TOKEN` secret.
 
 ### Local asset packs
 
@@ -68,7 +76,7 @@ On Windows with Python 3.10+ and a local copy of the private repository, run the
 python tools/build_pak.py --assets ../game_assets --output resource/game.pak
 ~~~
 
-Add `--since <client-commit>` to include the distinct asset versions used by that commit and its descendants across local refs. The tool reads committed files directly from Git. Keep the pack private. It contains compressed source assets and is for local testing only.
+Add `--since <client-commit>` to include the distinct asset versions used by that commit and its descendants across local refs. The tool reads committed files directly from Git. A pack without `--cook` contains compressed source assets; keep it private and use it for local testing only.
 
 MSBuild embeds the revision from `assets.lock` in the executable. Rebuild after switching revisions. At startup the client selects that revision from the pack and checks its index and data hashes. A corrupt or incompatible pack stops startup. Remove the pack and rebuild to use loose files and placeholders. Existing clients without the pack reader still need loose files.
 
@@ -81,7 +89,7 @@ python tools/build_pak.py --assets ../game_assets --output resource/game.pak --c
 python tools/test_asset_files.py --assets ../game_assets --verify resource/game.pak
 ~~~
 
-The builder converts each unique source before packing. The client selects the same paths in either format. Cooked packs require a reader that supports TRIGPAK2. Keep these packs private too. Conversion does not remove licensing restrictions.
+The builder converts each unique source before packing. The client selects the same paths in either format. Cooked packs require a reader that supports TRIGPAK2. This is the format the release workflow builds and publishes, so it holds only runtime data: no original FBX, PNG or WAV files and no exporter metadata.
 
 For unattended tests, set the environment variable `TRIGGERON_NO_MOUSE=1` on the test process before startup to disable mouse input and cursor capture. This setting does not hide the window or disable keyboard input.
 
@@ -296,12 +304,12 @@ logs/                      # Created at runtime
 ├── ultralight.log
 └── <timestamp>/*.log
 resource/
-├── audio/                 # Mono 16-bit 44.1kHz WAVs (weapons, character, ui, ambient)
 ├── fallback/              # Stand-ins for missing licensed art (see Assets)
+├── game.pak               # Cooked licensed models, textures and audio (see Assets)
 ├── maps/                  # Map data (default.map, yard.map)
-├── model/                 # 3D models and animations (.fbx)
+├── model/                 # Public models tracked by this repository
 ├── shader/                # Compiled shaders (.cso, generated by build)
-├── texture/               # Textures (.png, .jpg)
+├── texture/               # Public textures tracked by this repository
 ├── ui/                    # HTML/CSS/JS UI, mirrored from ui_src/ (Release builds)
 └── ultralight/resources/  # Ultralight engine resources: cacert.pem, icudt67l.dat
 ```

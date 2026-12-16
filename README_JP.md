@@ -52,7 +52,15 @@ msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 
 ## 素材
 
-ライセンス素材のモデル・テクスチャ・音声（Low Poly Shooter Pack とその他の入手元の一部のファイル）はこのリポジトリに含まれていません。素材がなくてもビルド・実行はできます。足りないモデルは実寸の箱で描画され、一人称の腕と武器は表示されず、空は単色になり、音は鳴りません。代替素材は `resource/fallback/` にあり、`tools/gen_fallback_assets.py` と `tools/fallback_bounds.cpp` で生成しています。足りないファイルは `logs/<timestamp>/asset.log` に一度ずつ記録されます。
+ライセンス素材のモデル・テクスチャ・音声（Low Poly Shooter Pack とその他の入手元の一部のファイル）はこのリポジトリに含まれていません。素材がなくてもビルド・実行はできます。足りないモデルは代替素材として実寸の箱で描画され、一人称の腕と武器は表示されず、空は単色になり、音は鳴りません。代替素材は `resource/fallback/` にあり、`tools/gen_fallback_assets.py` と `tools/fallback_bounds.cpp` で生成しています。足りないファイルは `logs/<timestamp>/asset.log` に一度ずつ記録されます。
+
+ライセンス素材を使って遊ぶには、各リリースで公開している変換済みパックをダウンロードします。
+
+```
+pwsh tools\fetch_assets.ps1
+```
+
+スクリプトはこのリポジトリの最新 GitHub リリースから `game.pak` を取得して `resource/game.pak` に置き、このチェックアウトの `assets.lock` に対応するマニフェストがあることを確認します。1 つのリリースパックが `Core/asset_files.cpp` を含むすべてのクライアントコミットに対応します。スクリプトがまだない古いコミットでは、新しいチェックアウトから `-Client <path>` を付けて実行するか、スクリプトをコピーして使います。
 
 非公開リポジトリ `game_assets` にアクセスできる場合は、このリポジトリの隣に clone し、クライアント側で次を実行します。
 
@@ -60,7 +68,7 @@ msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 pwsh ..\game_assets\link.ps1
 ```
 
-`assets.lock` には各クライアントコミットが対応する `game_assets` のコミットが書かれているので、コミットを切り替えたら再実行してください。リリース用ワークフローも `ASSETS_TOKEN` シークレットを使って同じ処理を行います。
+これは開発と変換のため、元のファイルをそのまま `resource\` に置きます。`assets.lock` には各クライアントコミットが対応する `game_assets` のコミットが書かれているので、コミットを切り替えたら再実行してください。リリース用ワークフローも `ASSETS_TOKEN` シークレットを使って同じリポジトリから変換済みパックを作ります。
 
 ### ローカルテスト用の素材パック
 
@@ -70,7 +78,7 @@ Windows で Python 3.10 以降と非公開の素材リポジトリを用意し�
 python tools/build_pak.py --assets ../game_assets --output resource/game.pak
 ~~~
 
-`--since <クライアントのコミット>` を付けると、そのコミットとローカルの各ブランチでそこから派生したコミットが使う素材をまとめられます。ツールは Git にコミット済みの素材を直接読み込みます。元の素材が圧縮された状態で入っているため、パックはローカルテスト専用です。公開しないでください。
+`--since <クライアントのコミット>` を付けると、そのコミットとローカルの各ブランチでそこから派生したコミットが使う素材をまとめられます。ツールは Git にコミット済みの素材を直接読み込みます。`--cook` を付けないパックは元の素材が圧縮された状態で入っているため、ローカルテスト専用です。公開しないでください。
 
 MSBuild は `assets.lock` の値を実行ファイルに埋め込みます。コミットを切り替えたら再ビルドしてください。起動時に該当バージョンを選び、索引とデータのハッシュを検証します。破損やバージョンの不一致があると起動を中止します。個別の素材ファイルや代替素材を使う場合はパックを削除して再ビルドしてください。パックに対応する前のクライアントには個別のファイルが必要です。
 
@@ -83,7 +91,7 @@ python tools/build_pak.py --assets ../game_assets --output resource/game.pak --c
 python tools/test_asset_files.py --assets ../game_assets --verify resource/game.pak
 ~~~
 
-変換後もクライアントが参照するパスは同じです。変換済みのパックを読み込むには TRIGPAK2 対応のクライアントが必要です。素材の利用条件は変換後も適用されるため、このパックも公開しないでください。
+変換後もクライアントが参照するパスは同じです。変換済みのパックを読み込むには TRIGPAK2 対応のクライアントが必要です。リリース用ワークフローはこの形式のパックを作って公開しており、実行時の形式だけが入るため元の FBX・PNG・WAV や書き出し元のメタデータは含みません。
 
 自動テストでは、起動前にテスト対象プロセスの環境変数 `TRIGGERON_NO_MOUSE=1` を設定すると、マウス入力とカーソルの拘束を無効にできます。ウィンドウの表示とキーボード入力には影響しません。
 
@@ -291,12 +299,12 @@ logs/                      # 実行時に作成
 ├── ultralight.log
 └── <timestamp>/*.log
 resource/
-├── audio/                 # モノラル 16bit 44.1kHz WAV（武器・キャラクター・UI・環境音）
 ├── fallback/              # ライセンス素材がないときの代替素材（「素材」参照）
+├── game.pak               # 変換済みのライセンス素材（「素材」参照）
 ├── maps/                  # マップデータ（default.map, yard.map）
-├── model/                 # 3D モデル・アニメーション (.fbx)
+├── model/                 # このリポジトリが管理する公開モデル
 ├── shader/                # コンパイル済みシェーダー (.cso, ビルド時生成)
-├── texture/               # テクスチャ (.png, .jpg)
+├── texture/               # このリポジトリが管理する公開テクスチャ
 ├── ui/                    # HTML/CSS/JS UI（Release ビルド時に ui_src/ からミラー）
 └── ultralight/resources/  # Ultralight エンジンリソース: cacert.pem, icudt67l.dat
 ```

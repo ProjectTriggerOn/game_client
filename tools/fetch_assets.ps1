@@ -1,0 +1,183 @@
+# Downloads the released cooked asset pack into a client checkout.
+#
+#   pwsh tools\fetch_assets.ps1
+#   pwsh tools\fetch_assets.ps1 -Client ..\old-checkout
+#   pwsh tools\fetch_assets.ps1 -Tag v1.0.0
+#
+# A checkout older than this script can run it from a newer checkout with
+# -Client <path>, or by copying the script into the older checkout.
+#
+# The released pack holds a manifest for every client commit that can read it,
+# so one download serves them all; this checkout's assets.lock selects its
+# manifest and is checked before the file replaces resource\game.pak.
+param(
+    [string]$Client = (Get-Location).Path,
+    [string]$Repository = 'ProjectTriggerOn/game_client',
+    [string]$Tag = 'latest',
+    # Local pak path for testing without a release download.
+    [string]$Source = ''
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Assert-PakForLock {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Lock
+    )
+
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $length = $stream.Length
+        if ($length -lt 44) {
+            throw "Pack is too small to be a TRIGPAK2 file ($length bytes)."
+        }
+        $header = New-Object byte[] 44
+        $read = 0
+        while ($read -lt 44) {
+            $n = $stream.Read($header, $read, 44 - $read)
+            if ($n -le 0) { throw 'Pack ended before the end of its header.' }
+            $read += $n
+        }
+        $magic = [System.Text.Encoding]::ASCII.GetString($header, 0, 8)
+        if ($magic -ne 'TRIGPAK2') {
+            if ($magic -eq 'TRIGPAK1') {
+                throw 'Downloaded game.pak is a TRIGPAK1 source pack; a cooked TRIGPAK2 pack is required.'
+            }
+            throw "Downloaded file is not a TriggerOn asset pack (magic '$magic', expected 'TRIGPAK2')."
+        }
+        $indexLength = [System.BitConverter]::ToUInt32($header, 8)
+        if ($indexLength -lt 8 -or $indexLength -gt 8MB) {
+            throw "Pack has an invalid index size ($indexLength bytes)."
+        }
+        if ([int64]44 + $indexLength -gt $length) {
+            throw "Pack is truncated: its index is $indexLength bytes but the file is $length bytes."
+        }
+        $index = New-Object byte[] $indexLength
+        $read = 0
+        while ($read -lt $indexLength) {
+            $n = $stream.Read($index, $read, $indexLength - $read)
+            if ($n -le 0) { throw 'Pack index is truncated.' }
+            $read += $n
+        }
+    } finally {
+        $stream.Dispose()
+    }
+
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $actual = $sha.ComputeHash($index)
+    } finally {
+        $sha.Dispose()
+    }
+    for ($i = 0; $i -lt 32; $i++) {
+        if ($actual[$i] -ne $header[12 + $i]) {
+            throw 'Pack index checksum does not match its header.'
+        }
+    }
+
+    $blobCount = [System.BitConverter]::ToUInt32($index, 0)
+    if ($blobCount -gt 65536) { throw "Pack index has an invalid blob count ($blobCount)." }
+    $offset = [int64]4 + [int64]$blobCount * 40
+    if ($offset + 4 -gt $index.Length) { throw 'Pack index is malformed.' }
+    $versionCount = [System.BitConverter]::ToUInt32($index, $offset)
+    $offset += 4
+    if ($versionCount -gt 1024) { throw "Pack index has an invalid version count ($versionCount)." }
+
+    $locks = New-Object 'System.Collections.Generic.List[string]'
+    $found = $false
+    for ($v = 0; $v -lt $versionCount; $v++) {
+        if ($offset + 44 -gt $index.Length) { throw 'Pack index is truncated in a version record.' }
+        $packLock = [System.Text.Encoding]::ASCII.GetString($index, [int]$offset, 40)
+        $offset += 40
+        $fileCount = [System.BitConverter]::ToUInt32($index, $offset)
+        $offset += 4
+        if ($fileCount -gt 65536) { throw "Pack version $packLock has an invalid file count ($fileCount)." }
+        $locks.Add($packLock)
+        if ($packLock -eq $Lock) { $found = $true }
+        for ($f = 0; $f -lt $fileCount; $f++) {
+            if ($offset + 2 -gt $index.Length) { throw 'Pack index is truncated in a file record.' }
+            $pathLength = [System.BitConverter]::ToUInt16($index, [int]$offset)
+            $offset += 2
+            if ($pathLength -lt 1 -or $pathLength -gt 512) { throw 'Pack index has an invalid file path length.' }
+            $offset += $pathLength + 4
+            if ($offset -gt $index.Length) { throw 'Pack index is truncated in a file record.' }
+        }
+    }
+    if ($offset -ne $index.Length) { throw 'Pack index has trailing data.' }
+    if (-not $found) {
+        $available = 'none'
+        if ($locks.Count -gt 0) {
+            if ($locks.Count -le 8) { $available = $locks -join ', ' }
+            else { $available = "$($locks.Count) versions" }
+        }
+        throw "Pack has no manifest for assets.lock $Lock (available: $available). This checkout needs a newer release or a locally built pack."
+    }
+}
+
+if (-not (Test-Path -LiteralPath $Client -PathType Container)) {
+    throw "Client directory not found: $Client"
+}
+$Client = (Resolve-Path -LiteralPath $Client).Path
+$lockFile = Join-Path $Client 'assets.lock'
+if (-not (Test-Path -LiteralPath $lockFile -PathType Leaf)) {
+    throw "No assets.lock in $Client; this client commit predates the asset pack."
+}
+$lock = ([System.IO.File]::ReadAllText($lockFile)).Trim()
+if ($lock -notmatch '^[0-9a-f]{40}$') {
+    throw "$lockFile does not contain one 40-character lowercase commit ID."
+}
+
+$resourceDir = Join-Path $Client 'resource'
+if (-not (Test-Path -LiteralPath $resourceDir -PathType Container)) {
+    New-Item -ItemType Directory -Force -Path $resourceDir | Out-Null
+}
+$destination = Join-Path $resourceDir 'game.pak'
+$temporary = Join-Path $resourceDir ("game.pak." + [Guid]::NewGuid().ToString('N') + '.tmp')
+
+try {
+    if ($Source) {
+        $sourcePath = (Resolve-Path -LiteralPath $Source).Path
+        Copy-Item -LiteralPath $sourcePath -Destination $temporary
+    } else {
+        if ($PSVersionTable.PSVersion.Major -lt 6) {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        }
+        $headers = @{
+            Accept = 'application/vnd.github+json'
+            'User-Agent' = 'TriggerOn-fetch-assets'
+        }
+        if ($env:GITHUB_TOKEN) {
+            $headers['Authorization'] = "Bearer $($env:GITHUB_TOKEN)"
+        }
+        if ($Tag -eq 'latest') {
+            $releaseUri = "https://api.github.com/repos/$Repository/releases/latest"
+        } else {
+            $releaseUri = "https://api.github.com/repos/$Repository/releases/tags/" + [Uri]::EscapeDataString($Tag)
+        }
+        try {
+            $release = Invoke-RestMethod -Uri $releaseUri -Headers $headers -UseBasicParsing
+        } catch {
+            throw "Cannot read release '$Tag' of $Repository from GitHub: $($_.Exception.Message)"
+        }
+        $asset = $release.assets | Where-Object { $_.name -eq 'game.pak' } | Select-Object -First 1
+        if (-not $asset) {
+            throw "Release '$Tag' of $Repository has no game.pak asset."
+        }
+        $ProgressPreference = 'SilentlyContinue'
+        try {
+            Invoke-WebRequest -Uri $asset.browser_download_url -Headers @{ 'User-Agent' = 'TriggerOn-fetch-assets' } -OutFile $temporary -UseBasicParsing
+        } catch {
+            throw "Downloading game.pak from release '$Tag' failed: $($_.Exception.Message)"
+        }
+    }
+    Assert-PakForLock -Path $temporary -Lock $lock
+    Move-Item -LiteralPath $temporary -Destination $destination -Force
+} finally {
+    if (Test-Path -LiteralPath $temporary) {
+        Remove-Item -LiteralPath $temporary -Force
+    }
+}
+
+$sizeMiB = [Math]::Round((Get-Item -LiteralPath $destination).Length / 1MB, 1)
+Write-Host "Installed game.pak for assets $lock at $destination ($sizeMiB MiB)."
