@@ -11,14 +11,14 @@ The authoritative server is [game_server](https://github.com/ProjectTriggerOn/ga
 ## Features
 
 - **Direct3D 11** rendering with HLSL shaders (lit, unlit, skeletal animation)
-- **Server-authoritative netcode at 64 Hz** — the client predicts the local player with the *same* simulation code the server runs (`Shared/`, mirrored from game_server), one command per tick, reconciling against every snapshot; remote players are interpolated on a server-tick timeline that is also the view tick the server rewinds to for lag compensation
+- **Server-authoritative netcode at 64 Hz**: the client predicts the local player with the *same* simulation code the server runs (`Shared/`, mirrored from game_server), one command per tick, reconciling against every snapshot. Remote players are interpolated on a server-tick timeline that is also the view tick the server rewinds to for lag compensation
 - **Up to 10 players** (5v5 team-based) with team-colored models rendered from server state
 - **Three network modes**: mock (offline), local (LAN), remote (internet)
 - **Skeletal animation** via ASSIMP with snapshot-based cross-fade and additive-layer blending
-- **HTML/CSS/JS UI via Ultralight** — title menu, in-game HUD, and pause/settings overlays run as a single-page app composited over the 3D scene. Settings apply live to engine state (e.g. mouse sensitivity) and persist across runs via a machine-written `user_settings.toml`; a Debug-only hot-reload re-applies edits to `ui_src/` without restarting the game.
-- **3D audio** via a miniaudio backend behind a backend-agnostic facade — four mix buses (SFX/UI/Music/Ambient), per-sound voice pools with priority stealing, and a TOML sound catalog. Gameplay sounds (shots, reloads, jumps, landings, damage, deaths, kill confirms, a per-player footstep metronome) are *derived* client-side by diffing consecutive server snapshots, so the feature required zero protocol changes; the local player's own shots, reloads, jumps and landings instead come off the prediction path so they aren't delayed by a round trip. Bus volumes are live settings.
-- **Recoil and weapon feel** — visual punch, real kick, and bloom are part of the shared sim state (`Shared/recoil_math.h`, deterministic from `fireCounter`, no RNG), so the predicted recoil is the server's recoil. The crosshair tracks the real spread cone, fades out while ADS, and is backed by hitmarkers and an under-fire damage vignette.
-- **Impact FX** — surface-aligned bullet-hole decals (fixed ring buffer) and spark particle bursts, driven by the predicted shot ray raycast against the map colliders.
+- **HTML/CSS/JS UI via Ultralight**: title menu, in-game HUD, and pause/settings overlays run as a single-page app composited over the 3D scene. Settings apply live to engine state (e.g. mouse sensitivity) and persist across runs via a machine-written `user_settings.toml`; a Debug-only hot-reload re-applies edits to `ui_src/` without restarting the game.
+- **3D audio** via a miniaudio backend behind a backend-agnostic facade: four mix buses (SFX/UI/Music/Ambient), per-sound voice pools with priority stealing, and a TOML sound catalog. Gameplay sounds (shots, reloads, jumps, landings, damage, deaths, kill confirms, a per-player footstep metronome) are *derived* client-side by diffing consecutive server snapshots, so they need no protocol messages of their own; the local player's own shots, reloads, jumps and landings come off the prediction path instead so they aren't delayed by a round trip. Bus volumes are live settings.
+- **Recoil and weapon feel**: visual punch, real kick, and bloom are part of the shared sim state (`Shared/recoil_math.h`, deterministic from `fireCounter`, no RNG), so the predicted recoil is the server's recoil. The crosshair tracks the real spread cone, fades out while ADS, and is backed by hitmarkers and an under-fire damage vignette.
+- **Impact FX**: surface-aligned bullet-hole decals (fixed ring buffer) and spark particle bursts, driven by the predicted shot raycast against the map colliders.
 - **Red-dot reticle** drawn on the first- and third-person weapon sights, size tunable live via `weapon.reticle_scale`.
 - **Match flow in the HUD**: team score, kill feed, scoreboard, and an end-of-match result screen, all derived from the snapshot.
 - **Shared `.map` format**: the client loads the map named by `[network].map` from `resource/maps/` (`yard` in the shipped config) and, on connect, checks the server's `MAP_INFO` collision checksum against the map it loaded.
@@ -148,15 +148,15 @@ PLAY again retries.
 `GameServer` the dedicated build runs, stepped in-process at 64 Hz
 (`Network/mock_host.*`) behind an in-memory transport instead of ENet. Nine
 scripted bots join with it, split RED/BLUE. They seek the nearest enemy, strafe
-and burst-fire when they see one, reload, die and respawn; the server sees them
-as ordinary players sending ordinary commands. `MockNetwork` adapts this to
+and burst-fire when they see one, reload, die and respawn; the server treats
+them as ordinary players sending ordinary commands. `MockNetwork` adapts this to
 `INetwork`, so prediction, reconciliation, the clocks, interpolation, the HUD,
 the kill feed and the audio derivation all run against real server behaviour,
 including the match flow: `COUNTDOWN` (5 s) → `PLAYING` → `ENDED`, then NEXT
 MATCH starts a new round.
 
-What it is not: there is no network. Snapshots arrive with zero latency, loss
-or reordering, so behaviour under latency only shows up in `local` / `remote`.
+There is no network in `mock`: snapshots arrive with zero latency, loss or
+reordering, so behaviour under latency only shows up in `local` / `remote`.
 `Game/tests/test_net_mock_session.cpp` drives the same host headless and checks
 a clean session end to end (no resync storms, no unexplained corrections, no
 server warnings).
@@ -177,21 +177,21 @@ Debug ones. It draws collision wireframes (local capsule green, remote capsules
 red, world AABBs blue for ground and orange for walls, the shot ray yellow) over
 a text readout of:
 
-- **Network** — connected, RTT, packet loss, snapshot rate against the expected
+- **Network**: connected, RTT, packet loss, snapshot rate against the expected
   64/s, the gap between consecutive accepted server ticks, and the newest tick;
-- **Lead** — the server's measured lead of our commands against the lead the
+- **Lead**: the server's measured lead of our commands against the lead the
   input clock steers to, the server's underrun count, and the clock resyncs by
   kind (jump / pause / renumber);
-- **Corrections** — how many reconciles had to correct the prediction, the last
+- **Corrections**: how many reconciles had to correct the prediction, the last
   error in metres, and the newest predicted tick;
-- **Interp** — the remote render tick and its delay behind the newest snapshot,
-  in ticks and milliseconds: this is also the view tick every command reports,
+- **Interp**: the remote render tick and its delay behind the newest snapshot,
+  in ticks and milliseconds. This is also the view tick every command reports,
   so it is exactly how far back the server rewinds hitboxes for this client's
   shots;
-- **Player** — team, health, player and weapon state, fire counter and ammo;
-- **Audio** — backend state, live voice count, events derived from the last
+- **Player**: team, health, player and weapon state, fire counter and ammo;
+- **Audio**: backend state, live voice count, events derived from the last
   snapshot diff, and the listener pose feeding the spatialiser;
-- **Remotes** — one line per remote player: team, `INTERP` / `EXTRAP` /
+- **Remotes**: one line per remote player: team, `INTERP` / `EXTRAP` /
   `NODATA`, the newest tick its timeline holds, and how far the render tick
   trails it.
 
@@ -262,7 +262,7 @@ Each lists the extra translation units it needs on its first line
 **Everything else.** The other programs in `Game/tests/` cover map I/O, decals,
 particles, raycasting, the dynamic crosshair gap, and the audio catalog /
 snapshot-diff event derivation. They are deliberately **not** part of
-`TriggerOn.vcxproj` — each defines its own `main` and compiles directly with
+`TriggerOn.vcxproj`: each defines its own `main` and compiles directly with
 `cl` from a VS developer prompt, e.g.
 
 ```
