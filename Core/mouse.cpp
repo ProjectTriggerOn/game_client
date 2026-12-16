@@ -17,6 +17,8 @@
 #include <windowsx.h>
 #include <assert.h>
 
+#include "frame_capture.h"
+
 
 #define SAFE_CLOSEHANDLE(h) if(h){CloseHandle(h); h = NULL;}
 
@@ -77,6 +79,15 @@ void Mouse_Finalize(void)
 
 void Mouse_GetState(Mouse_State* pState)
 {
+    // Capture mode ignores native input: every sample is neutral (absolute mode,
+    // no buttons, deltas or wheel).
+    if (FrameCapture_IsActive())
+    {
+        memset(pState, 0, sizeof(*pState));
+        pState->positionMode = MOUSE_POSITION_MODE_ABSOLUTE;
+        return;
+    }
+
     memcpy(pState, &gState, sizeof(gState));
     pState->positionMode = gMode;
 
@@ -105,16 +116,20 @@ void Mouse_GetState(Mouse_State* pState)
 
 void Mouse_ResetScrollWheelValue(void)
 {
+    if (FrameCapture_IsActive()) return;
     SetEvent(gScrollWheelValue);
 }
 
 Mouse_PositionMode Mouse_GetMode(void)
 {
+    if (FrameCapture_IsActive()) return MOUSE_POSITION_MODE_ABSOLUTE;
     return gMode;
 }
 
 void Mouse_SetMode(Mouse_PositionMode mode)
 {
+    // Capture mode never enters relative/captured mode; the cursor stays free.
+    if (FrameCapture_IsActive()) return;
     if (gMode == mode)
         return;
 
@@ -149,6 +164,8 @@ bool Mouse_IsVisible(void)
 
 void Mouse_SetVisible(bool visible)
 {
+    // Capture mode keeps the cursor visible (never hidden/locked).
+    if (FrameCapture_IsActive()) visible = true;
     if (gMode == MOUSE_POSITION_MODE_RELATIVE) {
         return;
     }
@@ -165,6 +182,10 @@ void Mouse_SetVisible(bool visible)
 
 void Mouse_ProcessMessage(UINT message, WPARAM wParam, LPARAM lParam)
 {
+    // Capture mode ignores native mouse input: no buttons, wheel, deltas or
+    // capture, clipping or cursor changes.
+    if (FrameCapture_IsActive()) return;
+
     HANDLE evts[3] = {
         gScrollWheelValue,
         gAbsoluteMode,
@@ -395,6 +416,7 @@ void clipToWindow(void)
 
 void Mouse_RefreshClipRect(void)
 {
+    if (FrameCapture_IsActive()) return;
     if (gMode != MOUSE_POSITION_MODE_RELATIVE || !gInFocus || gWindow == NULL)
         return;
 

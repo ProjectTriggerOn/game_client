@@ -63,6 +63,10 @@
 #include <timeapi.h>
 #pragma comment(lib, "winmm.lib")   // timeBeginPeriod for the frame limiter
 
+#include "frame_capture.h"
+
+#include <cstdio>
+
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
@@ -81,7 +85,7 @@ bool g_FloodPanelOpen = false;              // F8-toggled flood panel (used by u
 // "mock", "local", or "remote" (config.toml)
 static std::string g_NetworkMode;
 
-int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused]] _In_ LPSTR lpCmdLine, _In_ int nCmdShow)
+int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR lpCmdLine, _In_ int nCmdShow)
 {
 	// MUST be first: DLLs ship in bin\ and are all /DELAYLOAD-ed, so none has
 	// resolved yet. This also drops CWD and PATH from the DLL search order, which
@@ -100,8 +104,36 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-	// Load config early (window size). Exe-relative first, then CWD-relative for
-	// Debug; a missing file falls back to built-in defaults.
+	// Frame capture args are parsed before Config loads because --scene
+	// overrides the boot scene. A bad command line is fatal; the error path
+	// keys on captureRequested (set by the --capture switch itself, not by
+	// whether its path parsed) so an unattended run never parks on a dialog.
+	const FrameCaptureOptions captureOptions = FrameCapture_ParseArgs(lpCmdLine);
+	if (!captureOptions.ok)
+	{
+		if (captureOptions.captureRequested)
+		{
+			const char* message = "[capture] invalid command line\n";
+			OutputDebugStringA(message);
+			std::fputs(message, stderr);
+			std::fflush(stderr);
+		}
+		else
+		{
+			MessageBoxW(nullptr,
+				L"Invalid command line.\n\n"
+				L"See README.md, \"Deterministic frame capture\".",
+				L"TriggerOn: bad arguments", MB_OK | MB_ICONERROR);
+		}
+		return 1;
+	}
+
+	// Load config early (window size). Exe-relative first so the shipped build
+	// finds config\config.toml regardless of CWD (a shortcut with a blank
+	// "Start in", or a script launch); fall back to the CWD-relative path for
+	// running from the repo root in Debug. A missing file falls back to
+	// built-in defaults. user_settings.toml is written beside the config it
+	// overrides.
 	{
 		const std::string exeDir = ExeDirA();
 		std::string cfgPath  = exeDir + "config\\config.toml";
@@ -142,6 +174,9 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	SystemTimer_Initialize();
 
 	Direct3D_Initialize(hWnd);
+
+	// Bind the capture window and probe the D3D debug-layer queue before the first frame.
+	FrameCapture_Initialize(hWnd, captureOptions);
 
 	KeyLogger_Initialize();
 
@@ -211,8 +246,21 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 		else                             Scene_SetBootScene(SCENE_GAME);
 	}
 
-	// Before Scene_Initialize: booting into the game scene builds the map draw
-	// instances. [network].map must match the server's --map (checksum check).
+	// --scene overrides the config boot scene before Scene_Initialize; the
+	// parser already rejected scenes this build does not have.
+	if (!captureOptions.scene.empty())
+	{
+		if      (captureOptions.scene == "title") Scene_SetBootScene(SCENE_TITLE);
+		else if (captureOptions.scene == "game")  Scene_SetBootScene(SCENE_GAME);
+#ifdef EDITOR_ENABLED
+		else if (captureOptions.scene == "editor") Scene_SetBootScene(SCENE_EDITOR);
+#endif
+	}
+
+	// Load the active map BEFORE Scene_Initialize: booting into the game scene
+	// builds box-brush draw instances inside Game_Initialize from the loaded map.
+	// [network].map names the file under resource/maps/ (no extension) and must
+	// match the server's --map (checksum handshake).
 	{
 		const std::string mapName =
 			Config::GetInstance().GetString("network", "map", "default");
@@ -327,6 +375,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	double fps_last_time = exec_last_time;
 	double current_time = 0.0;
 	ULONG frame_count = 0;
+	// Monotonic frame index for capture scheduling. frame_count above resets
+	// every second for the FPS readout and cannot drive --capture-frame or
+	// --resize-at.
+	unsigned long capture_frame = 0;
 	double fps = 0.0;
 
 
@@ -359,12 +411,18 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			KeyLogger_Update();
 			MSLogger_Update();
 
-			// Every scene, every frame.
-			UI::ProcessInput();
+			// Capture mode skips UI input (and the InputProducer update below) so
+			// mouse movement cannot change a hover state between runs.
+			if (!FrameCapture_IsActive())
+				UI::ProcessInput();
 
 			// Before Scene_Update, so last frame's finished one-shots don't count
 			// against the voice budget while this frame's sounds are allocated.
 			Audio_BeginFrame();
+
+			// --resize-at lands before Scene_Update so this frame's cameras and
+			// UI already see the new back-buffer size.
+			FrameCapture_OnFrameStart(capture_frame);
 
 			Scene_Update(elapsed_time);
 
@@ -396,7 +454,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			}
 #endif
 
-			if (inGameScene)
+			if (inGameScene && !FrameCapture_IsActive())
 			{
 				g_InputProducer.Update(elapsed_time);
 			}
@@ -447,11 +505,19 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 #endif // _DEBUG || DEBUG
 
+			// Read the back buffer before Present swaps it: F11 saves a PNG; at
+			// --capture-frame it also writes the D3D debug-layer log. True = stop.
+			const bool captureDone = FrameCapture_OnBeforePresent(capture_frame);
+
 			Direct3D_Present();
+
+			if (captureDone)
+				PostQuitMessage(0);
 
 			Scene_Refresh();
 
 			frame_count++;
+			capture_frame++;
 
 			// Frame cap, only meaningful with VSync off: Sleep until the last ~2ms,
 			// then spin. exec_last_time is this frame's start.
@@ -532,6 +598,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 	DebugLog_Finalize();
 
+	if (FrameCapture_HasError())
+		return 1;
+	// A capture run that was interrupted before both its PNG and log were
+	// written in this run must not report success (old files may still exist).
+	if (FrameCapture_IsActive() && !FrameCapture_CaptureComplete())
+		return 1;
 	return static_cast<int>(msg.wParam);
 
 }

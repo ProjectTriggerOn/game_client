@@ -1,6 +1,7 @@
 #include "ms_logger.h"
 
 #include "direct3d.h"
+#include "frame_capture.h"
 #include "mouse.h"
 
 namespace
@@ -30,6 +31,14 @@ void MSLogger_Finalize()
 
 void MSLogger_Update()
 {
+	// Capture mode ignores native input: clear both slots every frame.
+	if (FrameCapture_IsActive())
+	{
+		for (ModeState& m : g_Mode)
+			m = ModeState{};
+		return;
+	}
+
 	Mouse_State sampled = {};
 	Mouse_GetState(&sampled);
 

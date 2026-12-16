@@ -264,6 +264,11 @@ ID3D11DeviceContext* Direct3D_GetDeviceContext()
 	return g_pDeviceContext;
 }
 
+IDXGISwapChain* Direct3D_GetSwapChain()
+{
+	return g_pSwapChain;
+}
+
 void Direct3D_SetDepthEnable(bool enable)
 {
 	if (enable)

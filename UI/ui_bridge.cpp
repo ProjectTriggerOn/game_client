@@ -6,6 +6,7 @@
 #include "game.h"
 #include "impact_fx.h"
 #include "display_manager.h"
+#include "frame_capture.h"
 #include "audio.h"
 #include "i_network.h"   // INetwork::BeginJoinSession for game.startLocalGame / nextMatch
 
@@ -291,6 +292,10 @@ void Register(ultralight::View* view) {
     };
 
     game["getVersion"] = (JSCallbackWithRetval)[](const JSObject&, const JSArgs&) -> JSValue {
+        // Capture runs must be pixel-reproducible; the compile-time build stamp
+        // would make two title screenshots of the same binary differ. "capture"
+        // also announces the mode in the page itself.
+        if (FrameCapture_IsActive()) return JSValue("capture");
         return JSValue(__DATE__ " " __TIME__);
     };
 

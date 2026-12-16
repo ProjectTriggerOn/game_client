@@ -72,6 +72,12 @@
     <ClCompile Include="Core\font.cpp">
       <Filter>Core</Filter>
     </ClCompile>
+    <ClCompile Include="Core\frame_capture.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\frame_capture_args.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
     <ClCompile Include="Game\game.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -288,6 +294,12 @@
       <Filter>Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Core\font.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\frame_capture.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\frame_capture_args.h">
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="Game\game.h">

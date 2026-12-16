@@ -241,6 +241,53 @@ a text readout of:
   (`INTERP` / `EXTRAP` / `WAIT` / `SNAP` / `NODATA`, plus `STUCK` when it has
   stalled), buffered snapshot count, lerp factor and interpolation delay.
 
+### Deterministic frame capture
+
+Debug and Release builds can boot a fixed scene, render it without any human
+input, and save the back buffer as a PNG — the mechanism renderer changes are
+compared against the baseline images:
+
+```
+x64\Debug\TriggerOn.exe --scene title --capture captures/title.png
+```
+
+| Argument | Meaning |
+|----------|---------|
+| `--scene game\|title\|editor` | Boot this scene instead of `[debug].start_scene`. `editor` is Debug-only. |
+| `--capture <path>` | Capture mode: at `--capture-frame`, save the back buffer to `<path>` plus the D3D debug-layer WARNING/ERROR/CORRUPTION messages to `<path>.d3d.txt`, then exit. |
+| `--capture-frame <N>` | Frame to capture (default 300 — about 5 s at 60 fps). |
+| `--resize-at <N> <W>x<H>` | On frame N, resize the client area to W×H through the normal `WM_SIZE` path (used to check non-16:9 sizes). The run fails if the window or swap chain does not end up at that size. |
+| `--tonemap passthrough` | Bypass exposure, ACES tone mapping and sRGB encoding; write the saturated linear scene values straight to the back buffer (pipeline verification). |
+| `--capture-test-warning` | Debug builds only: queue a known WARNING so the `.d3d.txt` log path can be self-tested. |
+
+Capture mode ignores native keyboard and mouse input and suppresses UI and
+player input, so keys, mouse buttons, wheel, relative deltas and mouse movement
+cannot change the scene or add a hover state between runs, and the title page's
+version stamp is fixed to `capture`. Window lifecycle and resize messages still
+work, the mock simulation keeps running, and the cursor is never locked or
+hidden. Quoted paths work. A bad argument, a failed PNG write, an incomplete
+D3D log (unopenable/locked file, discarded messages, read/write errors) or a
+run interrupted before both files were written reports to stderr and exits
+non-zero instead of showing a MessageBox; missing folders are created
+automatically. **F11** at any time saves `captures/f11_<yyyymmdd_hhmmss>.png`
+(with a `_1`, `_2`, ... suffix if that name already exists).
+
+Compare captures with the bundled Python tool (Pillow + NumPy):
+
+```
+python tools/compare_captures.py compare old.png new.png --expect-identical
+python tools/compare_captures.py compare old.png new.png --region 0.1 0.15 0.9 0.75 \
+    --expect-luma-ratio 0.95 1.05 --expect-channel-ratio 0.9 1.1
+python tools/compare_captures.py spread game_1.png game_2.png game_3.png \
+    --region 0.1 0.15 0.9 0.75
+```
+
+`compare` prints in-region luma p10/p50/p90 and per-channel means (with B/A
+ratios) plus the largest single-channel difference; every `--expect-*`
+condition must hold or it exits 1. `spread` prints the same-scene run-to-run
+p50 spread, which is the noise floor any gameplay threshold has to clear.
+Regions are 0–1 fractions of the image.
+
 ## Runtime Files
 
 Unzipped artifact layout:

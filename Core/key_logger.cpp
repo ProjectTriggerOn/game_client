@@ -1,5 +1,7 @@
 #include "key_logger.h"
 
+#include "frame_capture.h"
+
 static Keyboard_State g_PrevState{};
 
 static Keyboard_State g_TriggerState{};
@@ -14,6 +16,15 @@ void KeyLogger_Initialize(void)
 
 void KeyLogger_Update()
 {
+	// Capture mode ignores native input: keep held keys and edges neutral.
+	if (FrameCapture_IsActive())
+	{
+		g_PrevState = Keyboard_State{};
+		g_TriggerState = Keyboard_State{};
+		g_ReleaseState = Keyboard_State{};
+		return;
+	}
+
 	const Keyboard_State* currentState = Keyboard_GetState();
 	LPBYTE pCurrent = (LPBYTE)currentState;
 	LPBYTE pPrev = (LPBYTE)&g_PrevState;
@@ -32,16 +43,19 @@ void KeyLogger_Update()
 
 bool KeyLogger_IsPressed(Keyboard_Keys key)
 {
+	if (FrameCapture_IsActive()) return false;
 	return Keyboard_IsKeyDown(key);
 }
 
 bool KeyLogger_IsTrigger(Keyboard_Keys key)
 {
+	if (FrameCapture_IsActive()) return false;
 	return Keyboard_IsKeyDown(key,&g_TriggerState);
 }
 
 bool KeyLogger_IsReleased(Keyboard_Keys key)
 {
+	if (FrameCapture_IsActive()) return false;
 	return Keyboard_IsKeyDown(key, &g_ReleaseState);
 }
 

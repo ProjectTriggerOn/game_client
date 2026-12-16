@@ -37,6 +37,10 @@ bool Direct3D_FindClosestMode(IDXGIOutput* output, const DXGI_MODE_DESC* want, D
 ID3D11Device* Direct3D_GetDevice();
 ID3D11DeviceContext* Direct3D_GetDeviceContext();
 
+// Borrowed pointer; do not Release. Callers must drop any GetBuffer reference
+// before returning (a live reference breaks ResizeBuffers on a FLIP chain).
+IDXGISwapChain* Direct3D_GetSwapChain();
+
 void Direct3D_SetDepthEnable(bool enable);
 void Direct3D_SetDepthWriteEnable(bool enable);
 void Direct3D_SetCullMode(D3D11_CULL_MODE mode);

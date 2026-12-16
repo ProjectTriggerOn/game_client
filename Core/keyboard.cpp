@@ -16,11 +16,15 @@
 
 #include <assert.h>
 
+#include "frame_capture.h"
+
 
 static_assert(sizeof(Keyboard_State) == 256 / 8, "キーボード状態構造体のサイズ不一致");
 
 
 static Keyboard_State gState = {};
+// Returned by Keyboard_GetState() in CLI capture mode: scene code sees no keys.
+static const Keyboard_State gZeroState = {};
 
 
 static void keyDown(int key)
@@ -51,6 +55,8 @@ void Keyboard_Initialize(void)
 
 bool Keyboard_IsKeyDown(Keyboard_Keys key, const Keyboard_State* pState)
 {
+    // Capture mode ignores native input: every read is neutral.
+    if (FrameCapture_IsActive()) return false;
     if (key <= 0xfe)
     {
         unsigned int* p = (unsigned int*)pState;
@@ -63,6 +69,7 @@ bool Keyboard_IsKeyDown(Keyboard_Keys key, const Keyboard_State* pState)
 
 bool Keyboard_IsKeyUp(Keyboard_Keys key, const Keyboard_State* pState)
 {
+    if (FrameCapture_IsActive()) return false;
     if (key <= 0xfe)
     {
         unsigned int* p = (unsigned int*)pState;
@@ -87,6 +94,7 @@ bool Keyboard_IsKeyUp(Keyboard_Keys key)
 
 const Keyboard_State* Keyboard_GetState(void)
 {
+    if (FrameCapture_IsActive()) return &gZeroState;
     return &gState;
 }
 
@@ -99,6 +107,7 @@ void Keyboard_Reset(void)
 
 void Keyboard_ProcessMessage(UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (FrameCapture_IsActive()) return;
     bool down = false;
 
     switch (message)

@@ -8,6 +8,7 @@
 #include "mouse.h"
 #include "ui_input_queue.h"
 #include "display_manager.h"
+#include "frame_capture.h"
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 // Copies Win32 input into the UI queue. It never consumes a message or decides
@@ -155,15 +156,23 @@ HWND GameWindow_Generate(HINSTANCE hInstance)
 }
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-	UITap_ProcessMessage(hWnd, message, wParam, lParam);
+	// Capture mode ignores native input: input modules and the UI queue never
+	// see it, but window lifecycle and resize messages still work below.
+	const bool capture = FrameCapture_IsActive();
+
+	// UI tap: enqueue first (non-consuming), then fall through to existing routing
+	if (!capture)
+		UITap_ProcessMessage(hWnd, message, wParam, lParam);
 
 	switch (message)
 	{
 
 	case WM_ACTIVATEAPP:
-		Keyboard_ProcessMessage(message, wParam, lParam);
-		Mouse_ProcessMessage(message, wParam, lParam);
-		Display::OnActivateApp(wParam == TRUE);
+		if (!capture) {
+			Keyboard_ProcessMessage(message, wParam, lParam);
+			Mouse_ProcessMessage(message, wParam, lParam);
+		}
+		Display::OnActivateApp(wParam == TRUE);   // exclusive-fullscreen alt-tab
 		break;
 	case WM_SIZE:
 		// Both SetWindowPos and DXGI mode switches land here; OnWindowResize
@@ -183,7 +192,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_XBUTTONDOWN:
 	case WM_XBUTTONUP:
 	case WM_MOUSEHOVER:
-	         Mouse_ProcessMessage(message, wParam, lParam);
+	         if (!capture)
+	             Mouse_ProcessMessage(message, wParam, lParam);
 	         break;
 	case WM_WINDOWPOSCHANGED:
 	case WM_DISPLAYCHANGE:
@@ -194,8 +204,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
      case WM_SYSKEYDOWN:
      case WM_KEYUP:
      case WM_SYSKEYUP:
-         Keyboard_ProcessMessage(message, wParam, lParam);
+         if (!capture)
+             Keyboard_ProcessMessage(message, wParam, lParam);
         break;
+	case WM_CHAR:
+	case WM_SYSCHAR:
+	case WM_SYSDEADCHAR:
+		// TranslateMessage posts these for every WM_KEYDOWN; drop them in
+		// capture mode so no character reaches the UI or DefWindowProc.
+		if (capture)
+			return 0;
+		return DefWindowProcW(hWnd, message, wParam, lParam);
 	case WM_CLOSE:
 		// The one exception to MousePolicy_Apply owning the cursor: the modal box
 		// blocks the frame loop. On cancel the policy restores it next frame.

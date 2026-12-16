@@ -172,6 +172,8 @@ exit /b 0
   <ItemGroup>
     <ClCompile Include="Core\asset_files.cpp" />
     <ClCompile Include="Core\font.cpp" />
+    <ClCompile Include="Core\frame_capture.cpp" />
+    <ClCompile Include="Core\frame_capture_args.cpp" />
     <ClCompile Include="Game\collision.cpp" />
     <ClCompile Include="Game\collision_world.cpp" />
     <ClCompile Include="Graphics\animator.cpp" />
@@ -264,6 +266,8 @@ exit /b 0
     <ClInclude Include="Graphics\asset_texture.h" />
     <ClInclude Include="Graphics\model_asset_io.h" />
     <ClInclude Include="Core\font.h" />
+    <ClInclude Include="Core\frame_capture.h" />
+    <ClInclude Include="Core\frame_capture_args.h" />
     <ClInclude Include="Game\collision.h" />
     <ClInclude Include="Game\collision_world.h" />
     <ClInclude Include="Graphics\animator.h" />
