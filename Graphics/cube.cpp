@@ -155,10 +155,10 @@ void Cube_Finalize(void)
 	SAFE_RELEASE(g_pIndexBuffer);
 }
 
-void Cube_Draw(int texID, const XMMATRIX& mtxW)
+void Cube_Draw(int texID, const XMMATRIX& mtxW, const XMFLOAT4& color)
 {
 	Shader_3D_Begin();
-	Shader_3D_SetColor({ 1.0f, 1.0f, 1.0f, 1.0f });
+	Shader_3D_SetColor(color);
 
 	Texture_Set(texID);
 

@@ -26,9 +26,11 @@ MODEL* ModelCatalog_Get(const char* assetName) {
     auto it = g_Cache.find(key);
     if (it != g_Cache.end()) return it->second;
     // Map and editor assets carry their real units and orientation in the node
-    // transform, so bake it here. A failed load caches nullptr so it isn't retried.
+    // transform, so bake it here. A failed load caches its placeholder so it
+    // isn't retried.
     MODEL* m = ModelLoad(key.c_str(), 1.0f, /*isBlender*/ false,
                          /*bakeNodeTransforms*/ true);
+    if (!m) m = ModelCreatePlaceholder(key.c_str());
     g_Cache[key] = m;
     return m;
 }
