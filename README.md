@@ -244,8 +244,8 @@ a text readout of:
 ### Deterministic frame capture
 
 Debug and Release builds can boot a fixed scene, render it without any human
-input, and save the back buffer as a PNG — the mechanism renderer changes are
-compared against the baseline images:
+input, and save the back buffer as a PNG. Renderer changes are compared
+against baseline images using this mode:
 
 ```
 x64\Debug\TriggerOn.exe --scene title --capture captures/title.png
@@ -255,7 +255,7 @@ x64\Debug\TriggerOn.exe --scene title --capture captures/title.png
 |----------|---------|
 | `--scene game\|title\|editor` | Boot this scene instead of `[debug].start_scene`. `editor` is Debug-only. |
 | `--capture <path>` | Capture mode: at `--capture-frame`, save the back buffer to `<path>` plus the D3D debug-layer WARNING/ERROR/CORRUPTION messages to `<path>.d3d.txt`, then exit. |
-| `--capture-frame <N>` | Frame to capture (default 300 — about 5 s at 60 fps). |
+| `--capture-frame <N>` | Frame to capture (default 300, about 5 s at 60 fps). |
 | `--resize-at <N> <W>x<H>` | On frame N, resize the client area to W×H through the normal `WM_SIZE` path (used to check non-16:9 sizes). The run fails if the window or swap chain does not end up at that size. |
 | `--tonemap passthrough` | Bypass exposure, ACES tone mapping and sRGB encoding; write the saturated linear scene values straight to the back buffer (pipeline verification). |
 | `--capture-test-warning` | Debug builds only: queue a known WARNING so the `.d3d.txt` log path can be self-tested. |
