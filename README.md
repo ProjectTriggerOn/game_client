@@ -60,6 +60,29 @@ pwsh ..\game_assets\link.ps1
 
 `assets.lock` names the `game_assets` commit each client commit was built against, so run the script again after switching commits. The release workflow does the same, using the `ASSETS_TOKEN` secret.
 
+### Local asset packs
+
+On Windows with Python 3.10+ and a local copy of the private repository, run the following from the client root before building.
+
+~~~powershell
+python tools/build_pak.py --assets ../game_assets --output resource/game.pak
+~~~
+
+Add `--since <client-commit>` to include the distinct asset versions used by that commit and its descendants across local refs. The tool reads committed files directly from Git. Keep the pack private. It contains compressed source assets and is for local testing only.
+
+MSBuild embeds the revision from `assets.lock` in the executable. Rebuild after switching revisions. At startup the client selects that revision from the pack and checks its index and data hashes. A corrupt or incompatible pack stops startup. Remove the pack and rebuild to use loose files and placeholders. Existing clients without the pack reader still need loose files.
+
+From an x64 Visual Studio developer prompt, run `python tools/test_build_pak.py` and `python tools/test_asset_files.py`. To check a real pack against the private repository, add `--verify resource/game.pak` and the same `--assets` and `--since` options to the second command.
+
+For a cooked pack, use an x64 Visual Studio developer prompt with Pillow installed. Append the same history options as for the source pack if needed.
+
+~~~powershell
+python tools/build_pak.py --assets ../game_assets --output resource/game.pak --cook
+python tools/test_asset_files.py --assets ../game_assets --verify resource/game.pak
+~~~
+
+The builder converts each unique source before packing. The client selects the same paths in either format. Cooked packs require a reader that supports TRIGPAK2. Keep these packs private too. Conversion does not remove licensing restrictions.
+
 ## Configuration
 
 Edit `config/config.toml` (the `config/` folder beside the executable). That file documents every key; the excerpt below only lists them. Settings changed in-game are written to `config/user_settings.toml`, a machine-written overlay that takes precedence over `config.toml` and is not meant to be edited by hand.

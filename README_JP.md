@@ -62,6 +62,29 @@ pwsh ..\game_assets\link.ps1
 
 `assets.lock` には各クライアントコミットが対応する `game_assets` のコミットが書かれているので、コミットを切り替えたら再実行してください。リリース用ワークフローも `ASSETS_TOKEN` シークレットを使って同じ処理を行います。
 
+### ローカルテスト用の素材パック
+
+Windows で Python 3.10 以降と非公開の素材リポジトリを用意し、ビルド前にクライアントのルートで実行します。
+
+~~~powershell
+python tools/build_pak.py --assets ../game_assets --output resource/game.pak
+~~~
+
+`--since <クライアントのコミット>` を付けると、そのコミットとローカルの各ブランチでそこから派生したコミットが使う素材をまとめられます。ツールは Git にコミット済みの素材を直接読み込みます。元の素材が圧縮された状態で入っているため、パックはローカルテスト専用です。公開しないでください。
+
+MSBuild は `assets.lock` の値を実行ファイルに埋め込みます。コミットを切り替えたら再ビルドしてください。起動時に該当バージョンを選び、索引とデータのハッシュを検証します。破損やバージョンの不一致があると起動を中止します。個別の素材ファイルや代替素材を使う場合はパックを削除して再ビルドしてください。パックに対応する前のクライアントには個別のファイルが必要です。
+
+x64 の Visual Studio 開発者用コマンドプロンプトで `python tools/test_build_pak.py` と `python tools/test_asset_files.py` を実行できます。実際の素材と照合するには、後者に `--verify resource/game.pak` と、作成時と同じ `--assets`、`--since` の指定を追加します。
+
+実行用の形式に変換する場合は、Pillow をインストールし、x64 の Visual Studio 開発者用コマンドプロンプトから次のコマンドを実行します。履歴を含める場合は両方に同じ `--since` を指定してください。
+
+~~~powershell
+python tools/build_pak.py --assets ../game_assets --output resource/game.pak --cook
+python tools/test_asset_files.py --assets ../game_assets --verify resource/game.pak
+~~~
+
+変換後もクライアントが参照するパスは同じです。変換済みのパックを読み込むには TRIGPAK2 対応のクライアントが必要です。素材の利用条件は変換後も適用されるため、このパックも公開しないでください。
+
 ## 設定
 
 実行ファイルの隣の `config/` フォルダにある `config/config.toml` を編集してください。各項目の説明は同ファイルのコメントにあり、以下は項目の一覧です。ゲーム内で変更した設定は `config/user_settings.toml`（自動生成のオーバーレイ）に書き出され、`config.toml` より優先されます。このファイルは手で編集するものではありません。
