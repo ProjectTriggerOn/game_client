@@ -218,7 +218,6 @@ exit /b 0
     <ClCompile Include="Game\raycast.cpp" />
     <ClCompile Include="Network\remote_player.cpp" />
     <ClCompile Include="Network\remote_player_state_machine.cpp" />
-    <ClCompile Include="Graphics\polygon.cpp" />
     <ClCompile Include="Graphics\particle.cpp" />
     <ClCompile Include="Graphics\sampler.cpp" />
     <ClCompile Include="Game\scene.cpp" />
@@ -241,7 +240,6 @@ exit /b 0
     <ClCompile Include="Graphics\sprite_anime.cpp" />
     <ClCompile Include="Core\system_timer.cpp" />
     <ClCompile Include="Graphics\texture.cpp" />
-    <ClCompile Include="Graphics\ui_widget.cpp" />
     <ClCompile Include="Game\title.cpp" />
     <ClCompile Include="Graphics\WICTextureLoader11.cpp" />
     <ClCompile Include="UI\ui_manager.cpp" />
@@ -270,7 +268,6 @@ exit /b 0
     <ClInclude Include="Graphics\animator.h" />
     <ClInclude Include="Graphics\camera.h" />
     <ClInclude Include="Graphics\cube.h" />
-    <ClInclude Include="Core\debug_imgui.h" />
     <ClInclude Include="Core\debug_log.h" />
     <ClInclude Include="Core\debug_text.h" />
     <ClInclude Include="Graphics\decal.h" />
@@ -313,7 +310,6 @@ exit /b 0
     <ClInclude Include="Game\raycast.h" />
     <ClInclude Include="Network\remote_player.h" />
     <ClInclude Include="Network\remote_player_state_machine.h" />
-    <ClInclude Include="Graphics\polygon.h" />
     <ClInclude Include="Graphics\particle.h" />
     <ClInclude Include="Graphics\sampler.h" />
     <ClInclude Include="Game\scene.h" />
@@ -337,7 +333,6 @@ exit /b 0
     <ClInclude Include="Graphics\sprite_anime.h" />
     <ClInclude Include="Core\system_timer.h" />
     <ClInclude Include="Graphics\texture.h" />
-    <ClInclude Include="Graphics\ui_widget.h" />
     <ClInclude Include="Game\title.h" />
     <ClInclude Include="Graphics\WICTextureLoader11.h" />
     <ClInclude Include="ThirdParty\enet\include\enet\enet.h" />
