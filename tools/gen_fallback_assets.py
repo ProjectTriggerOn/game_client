@@ -15,6 +15,8 @@ fall back to these files, so the game still runs and stays readable:
   sparks.png        soft round glow for the impact sparks
   bullet_hole.png   dark disk for the bullet-hole decals
   stone.png         grey noise for box brushes and the mesh field
+  cube_tex.png      neutral grey grid substituted for texture/cube_tex.png
+                    in the asset pak (same 4000x2000 size as the original)
 
 The two fonts are rendered from ui_src/fonts/share-tech-mono-400.ttf (SIL OFL
 1.1, see resource/fallback/OFL.txt). They are Modified Versions under the OFL,
@@ -173,6 +175,17 @@ def make_stone(size=256, seed=4242):
     return img
 
 
+def make_cube_tex(width=4000, height=2000, cell=100):
+    img = Image.new("RGB", (width, height), (128, 128, 128))
+    draw = ImageDraw.Draw(img)
+    grid = (138, 138, 138)
+    for x in range(0, width, cell):
+        draw.line([(x, 0), (x, height - 1)], fill=grid, width=2)
+    for y in range(0, height, cell):
+        draw.line([(0, y), (width - 1, y)], fill=grid, width=2)
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     make_bmfont("fallback_mono_32", size=28, line_height=32, page_w=256, page_h=256)
@@ -180,6 +193,7 @@ def main():
     make_sparks().save(os.path.join(OUT_DIR, "sparks.png"))
     make_bullet_hole().save(os.path.join(OUT_DIR, "bullet_hole.png"))
     make_stone().save(os.path.join(OUT_DIR, "stone.png"))
+    make_cube_tex().save(os.path.join(OUT_DIR, "cube_tex.png"))
     print(f"wrote {OUT_DIR}")
 
 

@@ -19,8 +19,6 @@ struct Vertex3D
 };
 
 namespace {
-	int g_CubeTexId = -1;
-
 	constexpr int NUM_VERTEX = 24;
 	constexpr int NUM_INDEX = 36;
 	ID3D11Buffer* g_pVertexBufferAtlas = nullptr;
@@ -144,8 +142,6 @@ void Cube_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 	bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
 	sd.pSysMem = g_CubeVertexIndex;
 	g_pDevice->CreateBuffer(&bd, &sd, &g_pIndexBuffer);
-
-	g_CubeTexId = Texture_LoadFromFile(L"resource/texture/cube_tex.png");
 }
 
 void Cube_Finalize(void)

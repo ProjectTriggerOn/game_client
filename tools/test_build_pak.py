@@ -86,6 +86,12 @@ def asset_lock_file(lock: str) -> dict[str, bytes]:
     return {"assets.lock": lock.encode("ascii") + b"\r\n"}
 
 
+def commit_worktree(repo: Path, message: str) -> str:
+    git(repo, "add", "-A")
+    git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD").decode().strip()
+
+
 def run_build(assets: Path, client: Path, output: Path, *extra: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--assets", os.fspath(assets),
@@ -423,6 +429,186 @@ class BuildPakTests(unittest.TestCase):
         self.assertNotEqual(output.read_bytes(), b"old-content")
         parse_pack(output.read_bytes())
         self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["game.pak"])
+
+    def test_default_override_file_substitutes_tracked_replacement(self):
+        assets = init_repo(self.tmp / "assets")
+        lock_a = make_commit(assets, {
+            "resource/texture/cube_tex.png": b"original-cube-a",
+            "resource/model/keep.fbx": b"keep-a",
+        }, message="a")
+        lock_b = make_commit(assets, {
+            "resource/texture/cube_tex.png": b"original-cube-b",
+            "resource/model/keep.fbx": b"keep-b",
+        }, parents=(lock_a,), message="b")
+        lock_c = make_commit(assets, {
+            "resource/model/keep.fbx": b"keep-c",
+        }, parents=(lock_b,), message="c")
+        client = init_repo(self.tmp / "client")
+        (client / "tools").mkdir(parents=True)
+        (client / "resource" / "fallback").mkdir(parents=True)
+        (client / "tools" / "pak_override.txt").write_bytes(
+            b"# substitute table\r\n"
+            b"resource/texture/cube_tex.png = resource/fallback/cube_tex.png  # comment\r\n"
+            b"\r\n"
+            b"resource/texture/not-in-assets.png = resource/fallback/cube_tex.png\r\n"
+        )
+        (client / "resource" / "fallback" / "cube_tex.png").write_bytes(b"REPLACEMENT-CUBE")
+        (client / "assets.lock").write_text(lock_a + "\n", encoding="ascii")
+        since = commit_worktree(client, "since")
+        (client / "assets.lock").write_text(lock_b + "\n", encoding="ascii")
+        commit_worktree(client, "b")
+        (client / "assets.lock").write_text(lock_c + "\n", encoding="ascii")
+        commit_worktree(client, "c")
+        output = self.tmp / "override.pak"
+        result = run_build(assets, client, output, "--since", since[:7])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pack = parse_pack(output.read_bytes())
+        self.assertEqual(len(pack["versions"]), 3)
+        by_lock = {}
+        for version_lock, files in pack["versions"]:
+            by_lock[version_lock] = dict(files)
+        for lock in (lock_a, lock_b):
+            self.assertIn("resource/texture/cube_tex.png", by_lock[lock])
+            blob_index = by_lock[lock]["resource/texture/cube_tex.png"]
+            self.assertEqual(pack["contents"][blob_index], b"REPLACEMENT-CUBE")
+        self.assertNotIn("resource/texture/cube_tex.png", by_lock[lock_c])
+        self.assertNotIn("resource/texture/not-in-assets.png", by_lock[lock_a])
+        self.assertEqual(sorted(pack["contents"]),
+                         sorted([b"REPLACEMENT-CUBE", b"keep-a", b"keep-b", b"keep-c"]))
+        self.assertEqual(len(pack["descriptors"]), 4)
+
+    def test_override_file_option_overrides_default_and_cooks_replacement(self):
+        import io
+        from PIL import Image
+        from cook_texture import cook_texture
+        from cook_assets import cook_font
+        assets = init_repo(self.tmp / "assets")
+        font = (b'info face="test" size=32\nchars count=1\n'
+                b'char id=65 x=1 y=2 width=3 height=4 xoffset=-1 yoffset=6 xadvance=7 page=0\n')
+        lock = make_commit(assets, {
+            "resource/texture/cube_tex.png": b"not a valid image at all",
+            "resource/texture/demo.fnt": font,
+        }, message="assets")
+        client = init_repo(self.tmp / "client")
+        (client / "tools").mkdir(parents=True)
+        (client / "resource" / "fallback").mkdir(parents=True)
+        png = io.BytesIO()
+        Image.new("RGB", (2, 1), (10, 20, 30)).save(png, "PNG")
+        replacement_png = png.getvalue()
+        (client / "resource" / "fallback" / "cube.png").write_bytes(replacement_png)
+        default_font = (b'info face="default" size=32\nchars count=1\n'
+                        b'char id=66 x=8 y=9 width=3 height=4 xoffset=0 yoffset=0 xadvance=5 page=0\n')
+        (client / "resource" / "fallback" / "default.fnt").write_bytes(default_font)
+        (client / "tools" / "pak_override.txt").write_text(
+            "resource/texture/demo.fnt = resource/fallback/default.fnt\n", encoding="ascii")
+        (client / "assets.lock").write_text(lock + "\n", encoding="ascii")
+        commit_worktree(client, "client")
+        custom = self.tmp / "custom_override.txt"
+        custom.write_text(
+            "# custom table\n"
+            "resource/texture/cube_tex.png = resource/fallback/cube.png\n",
+            encoding="ascii")
+        output = self.tmp / "custom.pak"
+        result = run_build(assets, client, output, "--override-file", str(custom), "--cook")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pack = parse_pack(output.read_bytes(), b"TRIGPAK2")
+        self.assertEqual(len(pack["versions"]), 1)
+        files = dict(pack["versions"][0][1])
+        expected_cube = cook_texture(replacement_png)
+        expected_font = cook_font(font)
+        cube_index = files["resource/texture/cube_tex.png"]
+        font_index = files["resource/texture/demo.fnt"]
+        self.assertEqual(pack["contents"][cube_index], expected_cube)
+        self.assertEqual(pack["contents"][font_index], expected_font)
+        self.assertEqual(pack["descriptors"][cube_index][0],
+                         hashlib.sha256(expected_cube).digest())
+        self.assertTrue(pack["contents"][cube_index].startswith(b"TOTEX001"))
+        self.assertNotIn(b"not a valid image at all", pack["contents"])
+
+    def test_invalid_or_missing_override_file_is_refused(self):
+        assets = init_repo(self.tmp / "assets")
+        lock = make_commit(assets, {
+            "resource/model/keep.fbx": b"keep",
+            "resource/texture/demo.png": b"orig",
+        }, message="assets")
+        client = init_repo(self.tmp / "client")
+        (client / "resource" / "fallback").mkdir(parents=True)
+        (client / "resource" / "fallback" / "stone.png").write_bytes(b"tracked-replacement")
+        (client / "assets.lock").write_text(lock + "\n", encoding="ascii")
+        commit_worktree(client, "client")
+        output = self.tmp / "refused.pak"
+
+        missing = run_build(assets, client, output, "--override-file", str(self.tmp / "nope.txt"))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("override file", missing.stderr)
+        self.assertFalse(output.exists())
+
+        for name, body in {
+            "no-equals": "resource/texture/demo.png\n",
+            "empty-left": "= resource/fallback/stone.png\n",
+            "empty-right": "resource/texture/demo.png =\n",
+            "asset-escape": "../outside.png = resource/fallback/stone.png\n",
+            "asset-fallback": "resource/fallback/x.png = resource/fallback/stone.png\n",
+            "asset-invalid": "resource/model/./x.fbx = resource/fallback/stone.png\n",
+            "replacement-escape": "resource/texture/demo.png = ../outside.png\n",
+            "replacement-absolute": "resource/texture/demo.png = /resource/fallback/stone.png\n",
+            "replacement-backslash": "resource/texture/demo.png = resource\\fallback\\stone.png\n",
+            "replacement-missing": "resource/texture/demo.png = resource/fallback/nope.png\n",
+            "duplicate": ("resource/texture/demo.png = resource/fallback/stone.png\n"
+                          "resource/texture/DEMO.PNG = resource/fallback/stone.png\n"),
+        }.items():
+            with self.subTest(case=name):
+                override = self.tmp / f"bad-{name}.txt"
+                override.write_text(body, encoding="ascii")
+                result = run_build(assets, client, output, "--override-file", str(override))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(f"bad-{name}.txt", result.stderr)
+                self.assertFalse(output.exists(), name)
+
+        untracked = client / "resource" / "fallback" / "untracked.png"
+        untracked.write_bytes(b"untracked")
+        override = self.tmp / "untracked.txt"
+        override.write_text(
+            "resource/texture/demo.png = resource/fallback/untracked.png\n", encoding="ascii")
+        result = run_build(assets, client, output, "--override-file", str(override))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not tracked", result.stderr)
+        self.assertFalse(output.exists())
+
+        empty = self.tmp / "empty.txt"
+        empty.write_text("# comments only\n\n", encoding="ascii")
+        ok = run_build(assets, client, output, "--override-file", str(empty))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertTrue(output.exists())
+
+    def test_verify_byte_search_detects_original_blob_in_pak(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import test_asset_files
+        from build_pak import MszipCompressor
+        original = bytes(range(256)) * 64
+        replacement = (b"neutral-grey-grid-" * 64)
+        path = b"resource/texture/cube_tex.png"
+
+        def make_pack(blobs):
+            with MszipCompressor() as compressor:
+                stored = [compressor.compress(blob) for blob in blobs]
+            index = struct.pack("<I", len(blobs))
+            for blob, packed in zip(blobs, stored):
+                index += hashlib.sha256(blob).digest() + struct.pack(
+                    "<II", len(packed), len(blob))
+            index += struct.pack("<I", 1) + b"a" * 40 + struct.pack("<I", 1)
+            index += struct.pack("<H", len(path)) + path + struct.pack("<I", 0)
+            return (b"TRIGPAK1" + struct.pack("<I", len(index))
+                    + hashlib.sha256(index).digest() + index + b"".join(stored))
+
+        clean = make_pack([replacement])
+        test_asset_files.verify_override_original_absent(
+            clean, "resource/texture/cube_tex.png", original)
+        leaked = make_pack([replacement, b"leaked-other-blob:" + original])
+        with self.assertRaises(ValueError) as caught:
+            test_asset_files.verify_override_original_absent(
+                leaked, "resource/texture/cube_tex.png", original)
+        self.assertIn("original bytes found in pak blob", str(caught.exception))
 
     def test_path_validator_rejects_unsafe_windows_paths(self):
         sys.path.insert(0, str(ROOT / "tools"))

@@ -17,11 +17,13 @@ import subprocess
 import sys
 import tempfile
 from ctypes import wintypes
+from dataclasses import dataclass
 from pathlib import Path
 
 MAGIC = b"TRIGPAK1"
 COOKED_MAGIC = b"TRIGPAK2"
 ALLOWED_PREFIXES = ("resource/model/", "resource/texture/", "resource/audio/")
+DEFAULT_OVERRIDE_FILE = "tools/pak_override.txt"
 
 MAX_INDEX_BYTES = 8 * 1024 * 1024
 MAX_BLOBS = 65536
@@ -95,6 +97,111 @@ def validate_asset_path(path_bytes: bytes) -> str:
             not part or part.endswith((".", " ")) for part in path.split("/")):
         raise BuildError(f"invalid asset path: {path}")
     return path
+
+
+@dataclass(frozen=True)
+class Override:
+    """One asset path replaced by bytes from a tracked client-repo file."""
+
+    asset_path: str
+    replacement_path: str
+    data: bytes
+
+
+def validate_replacement_path(text: str, source: str, lineno: int) -> str:
+    try:
+        raw = text.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise BuildError(f"{source}:{lineno}: non-ASCII replacement path: {text!r}") from exc
+    if not (1 <= len(raw) <= MAX_PATH_BYTES) or text.startswith("/") or "\\" in text:
+        raise BuildError(f"{source}:{lineno}: invalid replacement path: {text!r}")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text) or any(
+            ch in text for ch in ':<>"|?*'):
+        raise BuildError(f"{source}:{lineno}: invalid replacement path: {text!r}")
+    if any(not part or part in (".", "..") or part.endswith((".", " "))
+           for part in text.split("/")):
+        raise BuildError(f"{source}:{lineno}: invalid replacement path: {text!r}")
+    return text
+
+
+def parse_override_file(data: bytes, source: str) -> dict[str, tuple[str, str]]:
+    """Parse '<asset path> = <replacement file>' lines; blank lines and # comments are ignored."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise BuildError(f"{source}: override file is not UTF-8") from exc
+    mapping: dict[str, tuple[str, str]] = {}
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if "=" not in line:
+            raise BuildError(
+                f"{source}:{lineno}: expected '<asset path> = <replacement file>'")
+        left, right = line.split("=", 1)
+        asset = left.strip()
+        replacement = right.strip()
+        if not asset or not replacement:
+            raise BuildError(
+                f"{source}:{lineno}: expected '<asset path> = <replacement file>'")
+        try:
+            asset_path = validate_asset_path(asset.encode("ascii"))
+        except UnicodeEncodeError as exc:
+            raise BuildError(f"{source}:{lineno}: non-ASCII asset path: {asset!r}") from exc
+        except BuildError as exc:
+            raise BuildError(f"{source}:{lineno}: {exc}") from exc
+        replacement_path = validate_replacement_path(replacement, source, lineno)
+        key = asset_path.lower()
+        if key in mapping:
+            raise BuildError(f"{source}:{lineno}: duplicate asset path: {asset_path}")
+        mapping[key] = (asset_path, replacement_path)
+    return mapping
+
+
+def default_override_location(client_dir: Path) -> tuple[Path, Path]:
+    """Prefer the client checkout's tools/pak_override.txt, else the one beside this script."""
+    local = client_dir / DEFAULT_OVERRIDE_FILE
+    if local.is_file():
+        return local, client_dir
+    script_root = Path(__file__).resolve().parents[1]
+    return script_root / DEFAULT_OVERRIDE_FILE, script_root
+
+
+def _replacement_is_tracked(root: Path, rel: str) -> bool:
+    probe = run_git(root, ["rev-parse", "--is-inside-work-tree"], check=False)
+    if probe.returncode != 0 or probe.stdout.strip() != b"true":
+        return True
+    tracked = run_git(root, ["ls-files", "--error-unmatch", "--", rel], check=False)
+    return tracked.returncode == 0
+
+
+def load_override_file(path: Path | None, client_dir: Path | None = None) -> dict[str, Override]:
+    client_root = Path.cwd() if client_dir is None else client_dir
+    if path is None:
+        path, base = default_override_location(client_root)
+    else:
+        base = client_root
+        if not path.is_absolute():
+            path = client_root / path
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise BuildError(f"cannot read override file {path}: {exc}") from exc
+    overrides: dict[str, Override] = {}
+    for key, (asset_path, replacement_path) in parse_override_file(data, str(path)).items():
+        file_path = base / replacement_path
+        if not file_path.is_file():
+            raise BuildError(f"{path}: replacement file not found: {replacement_path}")
+        if not _replacement_is_tracked(base, replacement_path):
+            raise BuildError(
+                f"{path}: replacement is not tracked in the client repo: {replacement_path}")
+        try:
+            replacement_data = file_path.read_bytes()
+        except OSError as exc:
+            raise BuildError(
+                f"{path}: cannot read replacement {replacement_path}: {exc}") from exc
+        overrides[key] = Override(asset_path, replacement_path, replacement_data)
+    return overrides
 
 
 def list_tree(assets_repo: Path, lock: str) -> list[tuple[str, str]]:
@@ -218,8 +325,9 @@ def collect_locks(client_dir: Path, since: str | None) -> list[str]:
     return sorted(locks)
 
 
-def build_pack(assets_repo: Path, locks: list[str], cook=None) -> bytes:
+def build_pack(assets_repo: Path, locks: list[str], cook=None, overrides=None) -> bytes:
     locks = sorted(set(locks))
+    overrides = overrides or {}
     if not locks:
         raise BuildError("no asset versions to pack")
     if len(locks) > MAX_VERSIONS:
@@ -233,17 +341,29 @@ def build_pack(assets_repo: Path, locks: list[str], cook=None) -> bytes:
     for lock in locks:
         files: list[tuple[str, bytes]] = []
         for path, oid in list_tree(assets_repo, lock):
-            key = (oid, Path(path).suffix.lower() if cook else "")
+            override = overrides.get(path.lower())
+            suffix = Path(path).suffix.lower() if cook else ""
+            if override is not None:
+                key = ("override", path.lower(), suffix)
+            else:
+                key = (oid, suffix)
             digest = oid_digests.get(key)
             if digest is None:
-                try:
-                    content = run_git(assets_repo, ["cat-file", "blob", oid]).stdout
-                except BuildError as exc:
-                    raise BuildError(f"{lock}:{path}: {exc}") from exc
-                if not (1 <= len(content) <= MAX_BLOB_RAW):
-                    raise BuildError(
-                        f"{lock}:{path}: raw blob size {len(content)} outside 1..{MAX_BLOB_RAW}"
-                    )
+                if override is not None:
+                    content = override.data if isinstance(override, Override) else override
+                    if not (1 <= len(content) <= MAX_BLOB_RAW):
+                        raise BuildError(
+                            f"{lock}:{path}: replacement size {len(content)} outside 1..{MAX_BLOB_RAW}"
+                        )
+                else:
+                    try:
+                        content = run_git(assets_repo, ["cat-file", "blob", oid]).stdout
+                    except BuildError as exc:
+                        raise BuildError(f"{lock}:{path}: {exc}") from exc
+                    if not (1 <= len(content) <= MAX_BLOB_RAW):
+                        raise BuildError(
+                            f"{lock}:{path}: raw blob size {len(content)} outside 1..{MAX_BLOB_RAW}"
+                        )
                 if cook:
                     try:
                         content = cook(path, content)
@@ -333,6 +453,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", required=True, type=Path, help="output .pak path")
     parser.add_argument("--since", help="include assets.lock from this client commit and all descendants")
     parser.add_argument("--cook", action="store_true", help="convert assets to runtime data before packing")
+    parser.add_argument("--override-file", type=Path,
+                        help="asset substitution list (default: tools/pak_override.txt)")
     args = parser.parse_args(argv)
 
     try:
@@ -341,14 +463,15 @@ def main(argv: list[str] | None = None) -> int:
             raise BuildError(f"assets repository not found: {args.assets}")
         client_dir = Path.cwd()
         locks = collect_locks(client_dir, args.since)
+        overrides = load_override_file(args.override_file, client_dir)
         if args.output.suffix.lower() != ".pak":
             raise BuildError("output must have a .pak extension")
         if args.cook:
             from cook_assets import Cooker
             with tempfile.TemporaryDirectory() as tmp:
-                data = build_pack(assets_repo, locks, Cooker(Path(tmp)))
+                data = build_pack(assets_repo, locks, Cooker(Path(tmp)), overrides=overrides)
         else:
-            data = build_pack(assets_repo, locks)
+            data = build_pack(assets_repo, locks, overrides=overrides)
         atomic_write(args.output, data)
         print(f"{args.output}: {len(locks)} asset version(s), {len(data):,} bytes, SHA256 {hashlib.sha256(data).hexdigest()}")
     except BuildError as exc:
