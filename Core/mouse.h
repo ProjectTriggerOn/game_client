@@ -42,6 +42,10 @@ typedef struct MouseState_tag
 } Mouse_State;
 
 
+// Setting TRIGGERON_NO_MOUSE=1 (read once by Mouse_Initialize) disables all
+// OS-side mouse interaction for test runs: confinement, capture, show/hide,
+// repositioning, RawInput registration/tracking, relative mode and focus
+// recapture. API calls stay safe before initialization and after shutdown.
 void Mouse_Initialize(HWND window);
 
 void Mouse_Finalize(void);

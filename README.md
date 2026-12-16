@@ -83,6 +83,8 @@ python tools/test_asset_files.py --assets ../game_assets --verify resource/game.
 
 The builder converts each unique source before packing. The client selects the same paths in either format. Cooked packs require a reader that supports TRIGPAK2. Keep these packs private too. Conversion does not remove licensing restrictions.
 
+For unattended tests, set the environment variable `TRIGGERON_NO_MOUSE=1` on the test process before startup to disable mouse input and cursor capture. This setting does not hide the window or disable keyboard input.
+
 ## Configuration
 
 Edit `config/config.toml` (the `config/` folder beside the executable). That file documents every key; the excerpt below only lists them. Settings changed in-game are written to `config/user_settings.toml`, a machine-written overlay that takes precedence over `config.toml` and is not meant to be edited by hand.
