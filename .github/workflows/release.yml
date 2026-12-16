@@ -22,6 +22,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # The licensed models, textures and audio live in a private repository.
+      # Full history, because assets.lock may name any of its commits.
+      - name: Checkout licensed assets
+        uses: actions/checkout@v4
+        with:
+          repository: ProjectTriggerOn/game_assets
+          token: ${{ secrets.ASSETS_TOKEN }}
+          path: _assets
+          fetch-depth: 0
+
+      - name: Place licensed assets
+        shell: pwsh
+        run: ./_assets/link.ps1 -Client .
+
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 

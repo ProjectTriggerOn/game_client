@@ -50,6 +50,18 @@ msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 
 **Debug** ではどちらもソースツリーから直接読み込むため、ホットリロードが使えます。
 
+## 素材
+
+ライセンス素材のモデル・テクスチャ・音声（Low Poly Shooter Pack とその他の入手元の一部のファイル）はこのリポジトリに含まれていません。素材がなくてもビルド・実行はできます。足りないモデルは実寸の箱で描画され、一人称の腕と武器は表示されず、空は単色になり、音は鳴りません。代替素材は `resource/fallback/` にあり、`tools/gen_fallback_assets.py` と `tools/fallback_bounds.cpp` で生成しています。足りないファイルは `logs/<timestamp>/asset.log` に一度ずつ記録されます。
+
+非公開リポジトリ `game_assets` にアクセスできる場合は、このリポジトリの隣に clone し、クライアント側で次を実行します。
+
+```
+pwsh ..\game_assets\link.ps1
+```
+
+`assets.lock` には各クライアントコミットが対応する `game_assets` のコミットが書かれているので、コミットを切り替えたら再実行してください。リリース用ワークフローも `ASSETS_TOKEN` シークレットを使って同じ処理を行います。
+
 ## 設定
 
 実行ファイルの隣の `config/` フォルダにある `config/config.toml` を編集してください。各項目の説明は同ファイルのコメントにあり、以下は項目の一覧です。ゲーム内で変更した設定は `config/user_settings.toml`（自動生成のオーバーレイ）に書き出され、`config.toml` より優先されます。このファイルは手で編集するものではありません。
@@ -255,6 +267,7 @@ logs/                      # 実行時に作成
 └── <timestamp>/*.log
 resource/
 ├── audio/                 # モノラル 16bit 44.1kHz WAV（武器・キャラクター・UI・環境音）
+├── fallback/              # ライセンス素材がないときの代替素材（「素材」参照）
 ├── maps/                  # マップデータ（default.map, yard.map）
 ├── model/                 # 3D モデル・アニメーション (.fbx)
 ├── shader/                # コンパイル済みシェーダー (.cso, ビルド時生成)
@@ -333,7 +346,7 @@ ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 
 このプロジェクトで使用しているサードパーティ素材・ライブラリ:
 
-- **Low Poly Shooter Pack**（Unity Asset Store）: キャラクター / 武器モデル、および `resource/audio/` 以下の音声素材
+- **Low Poly Shooter Pack**（Unity Asset Store）: キャラクター / 武器モデル、環境プロップ、音声素材（このリポジトリには含まない。「素材」参照）
 - **Saira** / **Share Tech Mono**（Google Fonts, SIL OFL 1.1）: `ui_src/fonts/` の UI 用書体
 - **miniaudio**: オーディオ再生バックエンド（パブリックドメイン / MIT-0）
 - **ENet**: 信頼性のある UDP ネットワーキング
