@@ -83,9 +83,12 @@ def compare_model(tool, name, source, cooked, cwd):
         model.unlink()
 
 
-def verify(exe, pack_path, assets, since, cwd, cook=None):
+def verify(exe, pack_path, assets, since, cwd, cook=None, exclude_file=None):
     """Compare C++ results against git, including paths absent from each snapshot."""
     root = Path(__file__).resolve().parents[1]
+    from build_pak import load_exclude_file
+    excluded_paths = load_exclude_file(exclude_file)
+    excluded = {path.lower() for path in excluded_paths}
 
     def git(repo, *args, data=None):
         return subprocess.check_output(["git", "-C", repo, *args], input=data)
@@ -113,6 +116,8 @@ def verify(exe, pack_path, assets, since, cwd, cook=None):
         trees[lock] = files = {}
         for row in git(assets, "ls-tree", "-r", lock, "--", "resource").decode().splitlines():
             info, path = row.split("\t", 1)
+            if path.lower() in excluded:
+                continue
             oid = info.split()[2]
             key = (oid, Path(path).suffix.lower() if cook else "")
             if key not in hashes:
@@ -128,7 +133,7 @@ def verify(exe, pack_path, assets, since, cwd, cook=None):
                         models += 1
                 hashes[key] = sha256(data).hexdigest()
             files[path] = hashes[key]
-    paths = sorted(set().union(*trees.values()))
+    paths = sorted(set().union(*trees.values()) | set(excluded_paths))
     if not paths:
         raise ValueError("No asset files found")
     for lock, files in trees.items():
@@ -137,6 +142,10 @@ def verify(exe, pack_path, assets, since, cwd, cook=None):
         if len(actual) != len(paths):
             raise ValueError(f"{lock} returned {len(actual)} of {len(paths)} results")
         for path, digest in zip(paths, actual):
+            if path.lower() in excluded:
+                if digest != "-":
+                    raise ValueError(f"{lock}: excluded path present in pack: {path}")
+                continue
             if digest != files.get(path, "-"):
                 raise ValueError(f"{lock} mismatch for {path}")
     if models:
@@ -149,6 +158,8 @@ if __name__ == "__main__":
     parser.add_argument("--verify", type=Path, help="also verify this pack against local Git trees")
     parser.add_argument("--assets", type=Path, default=Path("../game_assets"))
     parser.add_argument("--since")
+    parser.add_argument("--exclude-file", type=Path,
+                        help="asset paths left out of the pack, one per line (default: tools/pak_exclude.txt)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         cwd = Path(tmp)
@@ -163,4 +174,4 @@ if __name__ == "__main__":
             if magic == b"TRIGPAK2":
                 from cook_assets import Cooker
                 cook = Cooker(cwd)
-            verify(exe, args.verify, args.assets, args.since, cwd, cook)
+            verify(exe, args.verify, args.assets, args.since, cwd, cook, args.exclude_file)

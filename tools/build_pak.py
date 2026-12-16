@@ -22,6 +22,7 @@ from pathlib import Path
 MAGIC = b"TRIGPAK1"
 COOKED_MAGIC = b"TRIGPAK2"
 ALLOWED_PREFIXES = ("resource/model/", "resource/texture/", "resource/audio/")
+DEFAULT_EXCLUDE_FILE = "tools/pak_exclude.txt"
 
 MAX_INDEX_BYTES = 8 * 1024 * 1024
 MAX_BLOBS = 65536
@@ -95,6 +96,51 @@ def validate_asset_path(path_bytes: bytes) -> str:
             not part or part.endswith((".", " ")) for part in path.split("/")):
         raise BuildError(f"invalid asset path: {path}")
     return path
+
+
+def parse_exclude_file(data: bytes, source: str) -> frozenset[str]:
+    """Parse one repo-relative asset path per line; blank lines and # comments are ignored."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise BuildError(f"{source}: exclude file is not UTF-8") from exc
+    paths: list[str] = []
+    seen: set[str] = set()
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        try:
+            path_bytes = line.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise BuildError(f"{source}:{lineno}: non-ASCII asset path: {line!r}") from exc
+        try:
+            path = validate_asset_path(path_bytes)
+        except BuildError as exc:
+            raise BuildError(f"{source}:{lineno}: {exc}") from exc
+        key = path.lower()
+        if key not in seen:
+            seen.add(key)
+            paths.append(path)
+    return frozenset(paths)
+
+
+def default_exclude_path() -> Path:
+    """Prefer the client checkout's tools/pak_exclude.txt, else the one beside this script."""
+    local = Path.cwd() / DEFAULT_EXCLUDE_FILE
+    if local.is_file():
+        return local
+    return Path(__file__).resolve().parent / "pak_exclude.txt"
+
+
+def load_exclude_file(path: Path | None) -> frozenset[str]:
+    if path is None:
+        path = default_exclude_path()
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise BuildError(f"cannot read exclude file {path}: {exc}") from exc
+    return parse_exclude_file(data, str(path))
 
 
 def list_tree(assets_repo: Path, lock: str) -> list[tuple[str, str]]:
@@ -218,8 +264,9 @@ def collect_locks(client_dir: Path, since: str | None) -> list[str]:
     return sorted(locks)
 
 
-def build_pack(assets_repo: Path, locks: list[str], cook=None) -> bytes:
+def build_pack(assets_repo: Path, locks: list[str], cook=None, exclude=()) -> bytes:
     locks = sorted(set(locks))
+    excluded = {path.lower() for path in exclude}
     if not locks:
         raise BuildError("no asset versions to pack")
     if len(locks) > MAX_VERSIONS:
@@ -233,6 +280,8 @@ def build_pack(assets_repo: Path, locks: list[str], cook=None) -> bytes:
     for lock in locks:
         files: list[tuple[str, bytes]] = []
         for path, oid in list_tree(assets_repo, lock):
+            if path.lower() in excluded:
+                continue
             key = (oid, Path(path).suffix.lower() if cook else "")
             digest = oid_digests.get(key)
             if digest is None:
@@ -333,6 +382,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", required=True, type=Path, help="output .pak path")
     parser.add_argument("--since", help="include assets.lock from this client commit and all descendants")
     parser.add_argument("--cook", action="store_true", help="convert assets to runtime data before packing")
+    parser.add_argument("--exclude-file", type=Path,
+                        help="asset paths to leave out, one per line (default: tools/pak_exclude.txt)")
     args = parser.parse_args(argv)
 
     try:
@@ -341,14 +392,15 @@ def main(argv: list[str] | None = None) -> int:
             raise BuildError(f"assets repository not found: {args.assets}")
         client_dir = Path.cwd()
         locks = collect_locks(client_dir, args.since)
+        excludes = load_exclude_file(args.exclude_file)
         if args.output.suffix.lower() != ".pak":
             raise BuildError("output must have a .pak extension")
         if args.cook:
             from cook_assets import Cooker
             with tempfile.TemporaryDirectory() as tmp:
-                data = build_pack(assets_repo, locks, Cooker(Path(tmp)))
+                data = build_pack(assets_repo, locks, Cooker(Path(tmp)), exclude=excludes)
         else:
-            data = build_pack(assets_repo, locks)
+            data = build_pack(assets_repo, locks, exclude=excludes)
         atomic_write(args.output, data)
         print(f"{args.output}: {len(locks)} asset version(s), {len(data):,} bytes, SHA256 {hashlib.sha256(data).hexdigest()}")
     except BuildError as exc:

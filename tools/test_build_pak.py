@@ -424,6 +424,125 @@ class BuildPakTests(unittest.TestCase):
         parse_pack(output.read_bytes())
         self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["game.pak"])
 
+    def test_default_exclude_file_skips_paths_and_ignores_comments(self):
+        assets = init_repo(self.tmp / "assets")
+        lock = make_commit(assets, {
+            "resource/texture/cube_tex.png": b"never-ship",
+            "resource/texture/Grass.png": b"grass",
+            "resource/model/keep.fbx": b"keep",
+            "resource/audio/ui/click.wav": b"click",
+        }, message="assets")
+        client = self.tmp / "client"
+        (client / "tools").mkdir(parents=True)
+        (client / "assets.lock").write_text(lock + "\n", encoding="ascii")
+        (client / "tools" / "pak_exclude.txt").write_bytes(
+            b"# excluded art\r\n"
+            b"resource/texture/cube_tex.png\r\n"
+            b"resource/texture/Grass.png  # trailing comment\r\n"
+            b"resource/texture/GRASS.PNG\r\n"
+            b"\r\n"
+            b"resource/model/not-in-any-version.fbx\r\n"
+        )
+        output = self.tmp / "excluded.pak"
+        result = run_build(assets, client, output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pack = parse_pack(output.read_bytes())
+        self.assertEqual(len(pack["versions"]), 1)
+        _, files = pack["versions"][0]
+        self.assertEqual([path for path, _ in files],
+                         ["resource/audio/ui/click.wav", "resource/model/keep.fbx"])
+        self.assertEqual(sorted(pack["contents"]), [b"click", b"keep"])
+        self.assertEqual(len(pack["descriptors"]), 2)
+
+    def test_exclude_file_option_overrides_default(self):
+        assets = init_repo(self.tmp / "assets")
+        lock = make_commit(assets, {
+            "resource/texture/cube_tex.png": b"cube",
+            "resource/texture/other.png": b"other",
+            "resource/model/keep.fbx": b"keep",
+        }, message="assets")
+        client = self.tmp / "client"
+        (client / "tools").mkdir(parents=True)
+        (client / "assets.lock").write_text(lock + "\n", encoding="ascii")
+        (client / "tools" / "pak_exclude.txt").write_text(
+            "resource/texture/cube_tex.png\n", encoding="ascii")
+        custom = self.tmp / "custom_exclude.txt"
+        custom.write_text("# only other\nresource/texture/other.png\n", encoding="ascii")
+        output = self.tmp / "custom.pak"
+        result = run_build(assets, client, output, "--exclude-file", str(custom))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pack = parse_pack(output.read_bytes())
+        _, files = pack["versions"][0]
+        self.assertEqual([path for path, _ in files],
+                         ["resource/model/keep.fbx", "resource/texture/cube_tex.png"])
+        self.assertEqual(sorted(pack["contents"]), [b"cube", b"keep"])
+
+    def test_exclusions_apply_to_every_version_and_skip_cooking(self):
+        assets = init_repo(self.tmp / "assets")
+        font = (b'info face="test" size=32\nchars count=1\n'
+                b'char id=65 x=1 y=2 width=3 height=4 xoffset=-1 yoffset=6 xadvance=7 page=0\n')
+        lock_a = make_commit(assets, {
+            "resource/texture/cube_tex.png": b"not a valid image",
+            "resource/texture/demo.fnt": font,
+        }, message="a")
+        lock_b = make_commit(assets, {
+            "resource/texture/cube_tex.png": b"still invalid",
+            "resource/texture/demo.fnt": font,
+        }, parents=(lock_a,), message="b")
+        client = init_repo(self.tmp / "client")
+        since = make_commit(client, asset_lock_file(lock_a), message="since")
+        child = make_commit(client, asset_lock_file(lock_b), (since,), message="child")
+        git(client, "update-ref", "refs/heads/main", child)
+        git(client, "symbolic-ref", "HEAD", "refs/heads/main")
+        exclude = self.tmp / "exclude.txt"
+        exclude.write_text("resource/texture/cube_tex.png\n", encoding="ascii")
+        output = self.tmp / "since.pak"
+        result = run_build(assets, client, output, "--since", since[:7],
+                           "--exclude-file", str(exclude), "--cook")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pack = parse_pack(output.read_bytes(), b"TRIGPAK2")
+        self.assertEqual(len(pack["versions"]), 2)
+        for _, files in pack["versions"]:
+            self.assertNotIn("resource/texture/cube_tex.png", [path for path, _ in files])
+        by_lock = {version_lock: [path for path, _ in files]
+                   for version_lock, files in pack["versions"]}
+        self.assertEqual(by_lock[lock_a], ["resource/texture/demo.fnt"])
+        self.assertEqual(by_lock[lock_b], ["resource/texture/demo.fnt"])
+        self.assertEqual(len(pack["descriptors"]), 1)
+
+    def test_invalid_or_missing_exclude_file_is_refused(self):
+        assets = init_repo(self.tmp / "assets")
+        lock = make_commit(assets, {"resource/model/keep.fbx": b"keep"}, message="assets")
+        client = self.tmp / "client"
+        client.mkdir()
+        (client / "assets.lock").write_text(lock + "\n", encoding="ascii")
+        output = self.tmp / "refused.pak"
+
+        missing = run_build(assets, client, output, "--exclude-file", str(self.tmp / "nope.txt"))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("exclude", missing.stderr)
+        self.assertFalse(output.exists())
+
+        for name, body in {
+            "escape": "../outside.png\n",
+            "fallback": "resource/fallback/stone.png\n",
+            "root": "unrelated.txt\n",
+            "invalid": "resource/model/./x.fbx\n",
+        }.items():
+            with self.subTest(case=name):
+                exclude = self.tmp / f"bad-{name}.txt"
+                exclude.write_text(body, encoding="ascii")
+                result = run_build(assets, client, output, "--exclude-file", str(exclude))
+                self.assertNotEqual(result.returncode, 0, name)
+                self.assertIn(f"bad-{name}.txt", result.stderr)
+                self.assertFalse(output.exists(), name)
+
+        empty = self.tmp / "empty.txt"
+        empty.write_text("# comments only\n\n", encoding="ascii")
+        ok = run_build(assets, client, output, "--exclude-file", str(empty))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertTrue(output.exists())
+
     def test_path_validator_rejects_unsafe_windows_paths(self):
         sys.path.insert(0, str(ROOT / "tools"))
         import build_pak
