@@ -15,7 +15,7 @@ The authoritative server is [game_server](https://github.com/ProjectTriggerOn/ga
 - **Up to 10 players** (5v5 team-based) with team-colored models rendered from server state
 - **Three network modes**: mock (offline), local (LAN), remote (internet)
 - **Skeletal animation** via ASSIMP with snapshot-based cross-fade and additive-layer blending
-- **HTML/CSS/JS UI via Ultralight**: title menu, in-game HUD, and pause/settings overlays run as a single-page app composited over the 3D scene. Settings apply live to engine state (e.g. mouse sensitivity) and persist across runs in a machine-written `user_settings.toml`. Debug builds hot-reload edits to `ui_src/` without restarting the game.
+- **HTML/CSS/JS UI via Ultralight**: title menu, in-game HUD, and pause/settings overlays run as a single-page app composited over the 3D scene. Settings apply live to engine state (e.g. mouse sensitivity); SAVE (or KEEP after APPLY for display changes) writes them to a machine-written `user_settings.toml` that persists across runs. Debug builds hot-reload edits to `ui_src/` without restarting the game.
 - **3D audio** via a miniaudio backend behind a backend-agnostic facade: four mix buses (SFX/UI/Music/Ambient), per-sound voice pools with priority stealing, and a TOML sound catalog. Gameplay sounds (shots, reloads, jumps, landings, damage, deaths, kill confirms, a per-player footstep metronome) are derived client-side by diffing consecutive server snapshots, so they need no protocol messages of their own. The local player's own weapon/ADS audio comes from the prediction path instead, so it isn't delayed by a round trip. Bus volumes are live settings.
 - **Recoil and weapon feel**: visual punch, real kick, and bloom are predicted locally from `fireCounter` (no RNG) and reconciled against the server, which runs the same mirrored `recoil_math.h`. The crosshair tracks the real spread cone and fades out while ADS. There are also hitmarkers and an under-fire damage vignette.
 - **Impact FX**: surface-aligned bullet-hole decals (fixed ring buffer) and spark particle bursts, driven by a local raycast against the collision world.
@@ -28,6 +28,9 @@ The authoritative server is [game_server](https://github.com/ProjectTriggerOn/ga
 - **OS**: Windows 10 or later
 - **IDE**: Visual Studio 2022 (platform toolset v143)
 - **C++ Standard**: C++17
+- **PowerShell**: PowerShell 7 (`pwsh`) for the fetch scripts; Windows PowerShell 5.1 also works (`powershell -File tools\...`)
+- **7-Zip or Windows 11 / Server 2022**: `tools/fetch_ultralight.ps1` extracts the SDK archive with 7-Zip when available, otherwise with the built-in `tar.exe`
+- **Python 3.10+ with Pillow**: the asset-pack tools and their tests
 - **Ultralight SDK 1.4.0** (win-x64), fetched into `ThirdParty/ultralight/` by `tools\fetch_ultralight.ps1`; the four runtime DLLs (`Ultralight.dll`, `UltralightCore.dll`, `WebCore.dll`, `AppCore.dll`) live in `ThirdParty/ultralight/bin/` and the post-build step copies them next to the executable. Get the SDK with the script or from <https://ultralig.ht/>.
 
 ## Build
@@ -37,6 +40,8 @@ The authoritative server is [game_server](https://github.com/ProjectTriggerOn/ga
 Open `TriggerOn.sln`, select **Release | x64**, and build the solution.
 
 **From command line:**
+
+Run this from a Visual Studio Developer PowerShell (or the x64 Native Tools Command Prompt) so `msbuild` is on PATH:
 
 ```
 msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
@@ -54,7 +59,7 @@ The post-build step:
 
 - compiles the HLSL shaders to `.cso` (including the UI compositing shaders `ui_vs`/`ui_ps`) and copies them to `resource/shader/`,
 - copies the Ultralight DLLs and `assimp-vc143-mt.dll` next to the executable (`$(TargetDir)`) so the build tree is runnable (the shipped zip puts them in `bin/` instead),
-- on **Release**, mirrors `ui_src/` into `resource/ui/` and `ThirdParty/ultralight/resources/` into `resource/ultralight/resources/` so both ship with the build. On **Debug** both are read in place from the source tree, which enables hot reload.
+- on **Release**, mirrors `ui_src/` into `resource/ui/` (excluding the browser-only `dev.html` and `dev/` and the Debug-only flood load/stress test panel `flood.js`/`flood.css`) and `ThirdParty/ultralight/resources/` into `resource/ultralight/resources/` so both ship with the build. On **Debug** both are read in place from the source tree, which enables hot reload.
 
 ## Assets
 
@@ -66,7 +71,9 @@ To play with the licensed assets, extract the cooked pack from the release zip (
 pwsh tools\fetch_assets.ps1
 ```
 
-The script downloads the latest release zip of this repository from GitHub, extracts only `resource/game.pak` into `resource/game.pak`, and checks that the pack has a manifest for the checkout's `assets.lock`. The release publishes no standalone `game.pak` asset. One released pack serves every client commit that has `Core/asset_files.cpp`. A checkout older than the script can use it from a newer one with `-Client <path>`, or copy the script into its own tree.
+The script downloads the release zip of this repository from GitHub: with the default `-Tag latest` it reads the latest release, and if that returns 404 it falls back to the newest non-draft release (prereleases included) and prints the chosen tag. It extracts only `resource/game.pak` into `resource/game.pak` and checks that the pack has a manifest for the checkout's `assets.lock`. It also updates `x64\Release\resource\game.pak` and `x64\Debug\resource\game.pak` when those directories already exist, so an existing build picks it up without a rebuild. The release publishes no standalone `game.pak` asset. One released pack serves every client commit that has `Core/asset_files.cpp`.
+
+Options: `-Client <path>` selects the checkout (default: the checkout that contains the script); `-Tag <tag>` selects a release tag instead of the default `latest`; `-Repository <owner/name>` overrides the GitHub repository (default `ProjectTriggerOn/game_client`); `-Source <pak>` copies a local pack file; `-Zip <zip>` extracts the pack from a local release zip. `-Source` and `-Zip` are mutually exclusive and skip the download. A checkout older than the script can use it from a newer one with `-Client <path>`, or copy the script into its own tree.
 
 With access to the private `game_assets` repository, clone it next to this one and run, from the client checkout:
 
@@ -74,7 +81,7 @@ With access to the private `game_assets` repository, clone it next to this one a
 pwsh ..\game_assets\link.ps1
 ```
 
-`assets.lock` names the `game_assets` commit each client commit was built against, so run the script again after switching commits. This places the loose original files in `resource\` for development and cooking. The release workflow builds the cooked pack from the same repository using a read-only deploy key stored as the `ASSETS_DEPLOY_KEY` secret.
+`assets.lock` names the `game_assets` commit each client commit was built against, so run the script again after switching commits. This places the loose original files in `resource\` for development and cooking. The script changes `.git/info/exclude` only to add or refresh its own tagged block (leaving the file untouched otherwise), preserves UTF-8 without BOM and the file's existing line endings, and does not delete files tracked by the client; it reports them instead. The release workflow builds the cooked pack from the same repository using a read-only deploy key stored as the `ASSETS_DEPLOY_KEY` secret.
 
 Some licensed files must not be published in their original form. `tools/pak_override.txt` maps repo-relative asset paths to replacement files tracked in this repository, one `<asset path> = <replacement file>` per line (`#` comments allowed). `build_pak.py` reads it by default (`--override-file` overrides it) and stores each replacement, cooked like a real asset, under the asset path in every manifest that has it. `test_asset_files.py --verify` checks that the entry equals the cooked replacement and that the original blob is not in the pack. Currently the generated neutral-grid `resource/fallback/cube_tex.png` replaces `resource/texture/cube_tex.png`.
 
@@ -105,7 +112,7 @@ For unattended tests, set the environment variable `TRIGGERON_NO_MOUSE=1` on the
 
 ## Configuration
 
-Edit `config/config.toml` (the `config/` folder beside the executable). That file documents every key; the excerpt below only lists them. Settings changed in-game are written to `config/user_settings.toml`, a machine-written overlay that takes precedence over `config.toml` and is not meant to be edited by hand.
+Edit `config/config.toml` (the `config/` folder beside the executable). That file documents every key; the excerpt below only lists them. Settings changed in-game apply live to engine state as you change them, but they are written to `config/user_settings.toml` only when you press SAVE; for display mode, resolution and monitor changes, KEEP after APPLY also writes the file (including any other live settings changed since the last save). `user_settings.toml` is a machine-written overlay that takes precedence over `config.toml` and is not meant to be edited by hand.
 
 ```toml
 [network]
@@ -128,7 +135,7 @@ invert_y    = true     # invert vertical mouse look
 [display]
 # mode/width/height/monitor_index apply through the settings page APPLY button
 # and revert automatically after 15s if not confirmed (a black-screen mode
-# restores itself). vsync/max_fps apply live.
+# restores itself). KEEP confirms and persists them. vsync/max_fps apply live.
 mode          = "windowed"   # "windowed" | "borderless" | "exclusive"
 width         = 1920         # 0 = native/auto
 height        = 1080
@@ -181,10 +188,11 @@ server counts joined players, not connected peers, so a client sitting on the
 title menu neither occupies a slot nor counts toward a match's minimum players.
 Joining is a short handshake (connect, verify the map's collision checksum
 against the server's `MAP_INFO`, `JOIN_REQUEST`, wait for the server's first
-snapshot). The loading screen stays up until it completes, so the first frame of
-gameplay has an authoritative world to draw. If the join doesn't complete within
-5 s it times out and leaves the client disconnected instead of hanging; pressing
-PLAY again retries.
+snapshot). The loading screen stays up until the handshake settles, so when the
+join succeeds the first frame of gameplay has an authoritative world to draw. If
+the handshake doesn't complete within 5 s it is abandoned: the client is left
+disconnected and the loading screen lifts into the game scene with no server
+session. Return to the title from the pause menu and press PLAY to try again.
 
 #### `mock`: the offline server
 
@@ -251,7 +259,8 @@ networking not at all. Correction under latency only shows up in `local` /
 | Input | Action |
 |-------|--------|
 | Left mouse | Confirm |
-| `Esc` | Paused: resume · Settings: back |
+| `Enter` | Title: activate the focused menu item, or PLAY when none is focused |
+| `Esc` | Paused: resume · Settings: back (from the title menu or the pause menu) |
 
 ### Level editor (`[debug].start_scene = "editor"`, Debug builds only)
 
@@ -306,6 +315,10 @@ Unzipped artifact layout:
 
 ```
 TriggerOn.exe
+LICENSE                    # MIT licence for this project's code
+THIRD_PARTY_NOTICES.md     # Third-party licence texts and notices
+licenses/
+└── ultralight/            # Ultralight licence files: LICENSE.txt, EULA.txt, NOTICES.md, NOTICES.txt
 bin/                       # All DLLs (see below)
 ├── Ultralight.dll  UltralightCore.dll  WebCore.dll  AppCore.dll
 ├── assimp-vc143-mt.dll    # Model/animation loading
@@ -340,24 +353,29 @@ ui_src/
 ├── dev.html               # Browser entry point: mock bridge + dev overlay
 ├── shared.css
 ├── router.js              # show/hide page switching + lifecycle hooks
+├── flood.js               # Debug-only flood load/stress test panel (creates its own DOM)
+├── flood.css
 ├── dev/
 │   ├── README.md          # Browser-based UI development workflow
+│   ├── README_CN.md
+│   ├── README_JP.md
 │   └── mock_bridge.js     # Mock window.game.* API, loaded only by dev.html
 ├── fonts/                 # Saira, Share Tech Mono
 └── pages/
     ├── title.{html,css,js}
     ├── settings.{html,css,js}
+    ├── editor.{html,css,js}   # Level editor overlay (Debug builds)
     └── game/
         ├── hud.{html,css,js}
         ├── pause.{html,css,js}
         └── result.{html,css,js}   # End-of-match screen
 ```
 
-On **Debug** builds the UI is read straight from `ui_src/`, and a file watcher hot-reloads edits without restarting: a `.css` change re-applies styles in place, and an `.html`/`.js` change reloads the page and returns to the one matching the current game state. **Release** builds load the copy mirrored into `resource/ui/`. The UI can also be developed entirely in a browser through `dev.html`, which stands in for the C++ bridge; see `ui_src/dev/README.md`.
+On **Debug** builds the UI is read straight from `ui_src/`, and a file watcher hot-reloads edits without restarting: a `.css` change re-applies styles in place, and an `.html`/`.js` change reloads the page and returns to the one matching the current game state. **Release** builds load the copy mirrored into `resource/ui/`, which leaves out the browser-only `dev.html`/`dev/` files and the Debug-only `flood.js`/`flood.css`. The UI can also be developed entirely in a browser through `dev.html`, which stands in for the C++ bridge; see `ui_src/dev/README.md`.
 
 ## Tests
 
-`Game/tests/` holds standalone test programs for the engine-independent logic: map I/O, decals, particles, raycasting, recoil math, the rendered-view/recoil-pool sync contract, the dynamic crosshair gap, the audio catalog / snapshot-diff event derivation, and the connect/join session handshake. They are **not** part of `TriggerOn.vcxproj`. Each defines its own `main` and compiles directly with `cl` from a VS developer prompt, e.g.
+`Game/tests/` holds standalone test programs for the engine-independent logic: map I/O, the generated `yard.map` invariants, decals, particles, raycasting, recoil math, the rendered-view/recoil-pool sync contract, the dynamic crosshair gap, the audio catalog / snapshot-diff event derivation, `TRIGGERON_NO_MOUSE` handling, the editor's map round-trip, ray picking and input routing, and the asset-pack reader (`test_asset_files.cpp`, built and run by `tools/test_asset_files.py`). They are **not** part of `TriggerOn.vcxproj`. Each defines its own `main` and compiles directly with `cl` from a VS developer prompt, e.g.
 
 ```
 cl /nologo /std:c++17 /EHsc /W4 /DPARTICLE_TEST_BUILD /I . /I Graphics Game\tests\test_particle.cpp Graphics\particle.cpp /Fe:_test_particle.exe
@@ -378,6 +396,11 @@ game_server --port=7905 --map=yard.map
 _test_session_join.exe --host <server> --port 7905
 ```
 
+The asset-pipeline Python tests are `tools/test_build_pak.py`,
+`tools/test_asset_files.py`, `tools/test_cook_audio.py` and
+`tools/test_cook_texture.py`. Run them with Python 3.10+ and Pillow; the tests
+that compile a small C++ harness also need `cl` from an x64 developer prompt.
+
 ## Project Structure
 
 ```
@@ -390,7 +413,7 @@ Network/        INetwork interface, ENet client, mock server, remote players, sh
 UI/             Ultralight integration: manager, D3D11 compositor, JS bridge, input queue, filesystem, hot reload
 Shaders/        HLSL source files (3D + UI compositing)
 ui_src/         HTML/CSS/JS UI single-page app (see In-Game UI)
-tools/          Offline helpers: .map converter, FBX animation dump, audio conversion script
+tools/          Fetch scripts, asset-pack and cooking tools, texture/map/FBX generators and probes, converters, and tests
 ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 ```
 
@@ -398,13 +421,18 @@ ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 
 Third-party assets and libraries used in this project:
 
-- **Low Poly Shooter Pack** (Unity Asset Store): character/weapon models, environment props and the audio set (kept out of this repository, see Assets)
+- **Low Poly Shooter Pack** (Unity Asset Store): character/weapon models, environment props and the audio set (kept out of this repository, see Assets). The pak also holds a sky model and two textures supplied as course material, and one texture is replaced by a generated stand-in.
 - **Saira** / **Share Tech Mono** (Google Fonts, SIL OFL 1.1): UI typefaces under `ui_src/fonts/`
 - **miniaudio**: audio playback backend (public domain / MIT-0)
 - **ENet**: reliable UDP networking
 - **Assimp**: model import
 - **toml++**: configuration parsing
 - **Ultralight**: HTML/CSS UI rendering
-- **DirectXTK `WICTextureLoader11`** (Microsoft, MIT): WIC image loading into D3D11 textures (`Graphics/`)
+- **DirectXTK** (Microsoft, MIT): `WICTextureLoader11` image loading into D3D11 textures (`Graphics/`) and the keyboard/mouse modules adapted in `Core/`
+- **DirectXMath** (Microsoft, MIT): header-only SIMD math from the Windows SDK, compiled into the executable
 
-Third-party licence texts are in `THIRD_PARTY_NOTICES.md`; the Ultralight licence files (`LICENSE.txt`, `EULA.txt`, `NOTICES.md`) ship in `licenses/ultralight/` of each release.
+Third-party licence texts are in `THIRD_PARTY_NOTICES.md`; the Ultralight licence files (`LICENSE.txt`, `EULA.txt`, `NOTICES.md`, and `NOTICES.txt`, a copy of `NOTICES.md` provided for Ultralight licence section 4.4) ship in `licenses/ultralight/` of each release.
+
+## License
+
+This project's own code is licensed under the MIT License; see `LICENSE`. Third-party components and the licensed assets in the release pack keep their own licences; see `THIRD_PARTY_NOTICES.md`.

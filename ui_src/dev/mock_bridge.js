@@ -147,14 +147,6 @@
             stopRevert();
             window.onDisplayRevertTick?.(0);
         },
-        getPlayerList() {
-            return [
-                { id: 1, name: 'You',   team: 'RED',  ready: true  },
-                { id: 2, name: 'Bot 1', team: 'RED',  ready: true  },
-                { id: 3, name: 'Bot 2', team: 'BLUE', ready: false },
-                { id: 4, name: 'Bot 3', team: 'BLUE', ready: true  },
-            ];
-        },
         getVersion() {
             return 'mock-dev / ' + new Date().toISOString().slice(0, 10);
         },
@@ -215,5 +207,5 @@
         buildOverlay();
     }
 
-    console.log('[mock_bridge] loaded — game.* stubbed, F1/F2 bound, overlay attached.');
+    console.log('[mock_bridge] loaded: game.* stubbed, F1/F2 bound, overlay attached.');
 })();

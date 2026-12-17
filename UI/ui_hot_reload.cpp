@@ -56,7 +56,7 @@ void WorkerThread(std::wstring watchDir) {
         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
         nullptr);
     if (g_dir == INVALID_HANDLE_VALUE) {
-        OutputDebugStringA("[UI:hot] CreateFileW(watchDir) failed — hot reload disabled\n");
+        OutputDebugStringA("[UI:hot] CreateFileW(watchDir) failed; hot reload disabled\n");
         return;
     }
 

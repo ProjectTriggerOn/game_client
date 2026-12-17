@@ -492,22 +492,9 @@
     </FxCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="ascii_texture_generator.py" />
-    <None Include="resource\model\sky.fbx">
-      <Filter>Resource Files</Filter>
-    </None>
     <None Include="TriggerOn.sln" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="resource\texture\consolab_ascii_512.png">
-      <Filter>Resource Files</Filter>
-    </Image>
-    <Image Include="resource\texture\knight.png">
-      <Filter>Resource Files</Filter>
-    </Image>
-    <Image Include="resource\texture\runningman001.png">
-      <Filter>Resource Files</Filter>
-    </Image>
     <Image Include="resource\texture\black.png">
       <Filter>Resource Files</Filter>
     </Image>
