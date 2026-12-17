@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cassert>
+#include <vector>
 
 using namespace mapio;
 
@@ -26,6 +27,32 @@ static MapData MakeSample() {
 
 static bool AabbEq(const MapAABB& a, const MapAABB& b) {
     return std::memcmp(&a, &b, sizeof(MapAABB)) == 0;
+}
+
+static bool RejectsBytes(const std::vector<uint8_t>& bytes) {
+    const char* path = "test_bad_header.map";
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return false;
+    bool wrote = std::fwrite(bytes.data(), bytes.size(), 1, f) == 1;
+    std::fclose(f);
+    MapData out{};
+    bool ok = Read(path, out);
+    std::remove(path);
+    return wrote && !ok;
+}
+
+static std::vector<uint8_t> ReadFileBytes(const char* path) {
+    std::vector<uint8_t> bytes;
+    FILE* f = std::fopen(path, "rb");
+    assert(f);
+    std::fseek(f, 0, SEEK_END);
+    long len = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    assert(len > 0);
+    bytes.resize(static_cast<size_t>(len));
+    assert(std::fread(bytes.data(), bytes.size(), 1, f) == 1);
+    std::fclose(f);
+    return bytes;
 }
 
 int main() {
@@ -54,6 +81,23 @@ int main() {
     // Checksum is stable and covers only collision data
     uint32_t sumOut = CollisionChecksum(out);
     assert(sumIn == sumOut);
+
+    // Section bounds with 32-bit offset + size sums that wrap must be rejected.
+    const std::vector<uint8_t> valid = ReadFileBytes(path);
+    auto RejectHeader = [&](auto mutate) {
+        MapHeader h;
+        std::memcpy(&h, valid.data(), sizeof(h));
+        mutate(h);
+        std::vector<uint8_t> bytes = valid;
+        std::memcpy(bytes.data(), &h, sizeof(h));
+        assert(RejectsBytes(bytes));
+    };
+    RejectHeader([](MapHeader& h) { h.collisionOffset = 0xFFFFFFF0u; h.collisionSize = 0x20u; });
+    RejectHeader([](MapHeader& h) { h.collisionSize = 0xFFFFFFFFu; });
+    RejectHeader([](MapHeader& h) { h.visualOffset = 0xFFFFFFF0u; h.visualSize = 0x20u; });
+    RejectHeader([](MapHeader& h) { h.visualSize = 0xFFFFFFFFu; });
+    RejectHeader([](MapHeader& h) { h.thumbnailOffset = 0xFFFFFFF0u; h.thumbnailSize = 0x20u; });
+    RejectHeader([&](MapHeader& h) { h.thumbnailOffset = static_cast<uint32_t>(valid.size()); h.thumbnailSize = 1; });
 
     std::remove(path);
     std::printf("test_map_io: ALL PASSED (checksum=%08x)\n", sumIn);

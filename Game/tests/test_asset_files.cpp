@@ -33,6 +33,34 @@ int main(int argc, char** argv)
     }
     const std::string a(40, 'a'), b(40, 'b');
     CHECK(!Mounted());
+    {
+        std::ofstream bad("resource/fallback/malformed.fnt", std::ios::binary);
+        bad << "char id=65 x=abc y=1\n";
+    }
+    {
+        FontMetrics::Table glyphs;
+        glyphs[L'Z'].xadvance = 99;
+        CHECK(FontMetrics::Load("resource/fallback/malformed.fnt", glyphs) != nullptr);
+        CHECK(glyphs.size() == 1 && glyphs.at(L'Z').xadvance == 99);
+    }
+    {
+        std::ofstream bad("resource/fallback/malformed.fnt", std::ios::binary);
+        bad << "char id=65 x=99999999999999999999 y=1\n";
+    }
+    {
+        FontMetrics::Table glyphs;
+        CHECK(FontMetrics::Load("resource/fallback/malformed.fnt", glyphs) != nullptr);
+        CHECK(glyphs.empty());
+    }
+    {
+        std::ofstream good("resource/fallback/good.fnt", std::ios::binary);
+        good << "char id=65 x=1 y=2 width=3 height=4 xoffset=5 yoffset=6 xadvance=7\n";
+    }
+    {
+        FontMetrics::Table glyphs;
+        CHECK(FontMetrics::Load("resource/fallback/good.fnt", glyphs) == nullptr);
+        CHECK(glyphs.size() == 1 && glyphs.at(L'A').srcX == 1 && glyphs.at(L'A').xadvance == 7);
+    }
     CHECK(Read("resource/model/old.fbx", data) && data == Bytes{'x'});
     CHECK(Mount("large.pak", std::string(40, 'c')));
     for (int i = 0; i < 2; ++i) {
