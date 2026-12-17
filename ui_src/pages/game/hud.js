@@ -71,7 +71,7 @@
     // C++ → JS: UI::PushConnectionError(reason)
     // reason mirrors DisconnectReason:: in Shared/protocol.h; 0 hides the banner.
     const CONN_ERRORS = {
-        1: 'Version mismatch \u2014 update the client',
+        1: 'Version mismatch. Update the client.',
         2: 'Server full',
         3: 'Server shut down',
     };
