@@ -82,15 +82,19 @@ function Add-ExcludeEntry {
 
     $excludePath = $null
     try {
-        $excludePath = & $git.Source -C $ClientPath rev-parse --path-format=absolute --git-path info/exclude 2>$null | Select-Object -First 1
+        # Collect the output before selecting: in Windows PowerShell 5.1
+        # stopping a native command's pipeline early leaves $LASTEXITCODE = -1.
+        $excludeOutput = @(& $git.Source -C $ClientPath rev-parse --path-format=absolute --git-path info/exclude 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $excludeOutput.Count -gt 0) {
+            $excludePath = ([string]$excludeOutput[0]).Trim()
+        }
     } catch {
         $excludePath = $null
     }
-    if ($LASTEXITCODE -ne 0 -or -not $excludePath) {
+    if (-not $excludePath) {
         Write-Host "Warning: $ClientPath is not a git checkout; skipped adding $Pattern to info/exclude."
         return
     }
-    $excludePath = $excludePath.Trim()
 
     $existing = ''
     if (Test-Path -LiteralPath $excludePath -PathType Leaf) {

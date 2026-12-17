@@ -2,6 +2,7 @@
 #include "asset_files.h"
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <map>
 #include <sstream>
 #include <string>
@@ -47,6 +48,7 @@ inline const char* Load(const char* path, std::map<wchar_t, Glyph>& out)
     if (bytes.size() >= 8 && std::memcmp(bytes.data(), "TOFNT001", 8) == 0)
         return Decode(bytes, out) ? nullptr : "invalid packed font";
     std::istringstream file{std::string(bytes.begin(), bytes.end())};
+    std::map<wchar_t, Glyph> glyphs;
     std::string line;
     while (std::getline(file, line)) {
         if (line.rfind("char ", 0) != 0) continue;
@@ -54,11 +56,21 @@ inline const char* Load(const char* path, std::map<wchar_t, Glyph>& out)
         std::string token;
         int charId = 0;
         Glyph info{};
+        bool ok = true;
         while (ss >> token) {
             size_t pos = token.find('=');
             if (pos == std::string::npos) continue;
             std::string key = token.substr(0, pos);
-            int value = std::stoi(token.substr(pos + 1));
+            std::string text = token.substr(pos + 1);
+            int value = 0;
+            try {
+                size_t used = 0;
+                value = std::stoi(text, &used);
+                if (used != text.size()) { ok = false; break; }
+            } catch (const std::exception&) {
+                ok = false;
+                break;
+            }
             if (key == "id") charId = value;
             else if (key == "x") info.srcX = value;
             else if (key == "y") info.srcY = value;
@@ -68,9 +80,11 @@ inline const char* Load(const char* path, std::map<wchar_t, Glyph>& out)
             else if (key == "yoffset") info.yoffset = value;
             else if (key == "xadvance") info.xadvance = value;
         }
+        if (!ok) return "invalid font";
         if (charId != 0 && info.srcW > 0 && info.srcH > 0)
-            out[static_cast<wchar_t>(charId)] = info;
+            glyphs[static_cast<wchar_t>(charId)] = info;
     }
+    out.swap(glyphs);
     return nullptr;
 }
 }

@@ -38,23 +38,33 @@ static int GetCharWidth(wchar_t c)
 void Font_Initialize()
 {
 	// The glyph table and its page only work as a pair, so the fallback font
-	// replaces both when either is missing. Both keep lineHeight 32.
+	// replaces both when either is missing or unreadable. Both keep lineHeight 32.
 	const char* fntPath = "resource/texture/rfont.fnt";
 	const wchar_t* pagePath = L"resource/texture/rfont_0.png";
+	const char* fallbackFnt = "resource/fallback/fallback_mono_32.fnt";
+	const wchar_t* fallbackPage = L"resource/fallback/fallback_mono_32_0.png";
 	const bool fntMissing = !AssetFiles::Exists(fntPath);
-	if (fntMissing || !AssetFiles::Exists(pagePath))
+	bool usingFallback = fntMissing || !AssetFiles::Exists(pagePath);
+	if (usingFallback)
 	{
 		AssetFallback_ReportMissing(fntMissing ? fntPath : "resource/texture/rfont_0.png",
 		                            "using resource/fallback/fallback_mono_32.fnt");
-		fntPath = "resource/fallback/fallback_mono_32.fnt";
-		pagePath = L"resource/fallback/fallback_mono_32_0.png";
+		fntPath = fallbackFnt;
+		pagePath = fallbackPage;
 	}
 
-	g_FontTextureID = Texture_LoadFromFile(pagePath);
 	g_CharMap.clear();
-
 	const char* fontError = FontMetrics::Load(fntPath, g_CharMap);
+	if (fontError && !usingFallback)
+	{
+		AssetFallback_ReportMissing(fntPath, fontError);
+		g_CharMap.clear();
+		fntPath = fallbackFnt;
+		pagePath = fallbackPage;
+		fontError = FontMetrics::Load(fntPath, g_CharMap);
+	}
 	if (fontError) AssetFallback_ReportMissing(fntPath, fontError);
+	g_FontTextureID = Texture_LoadFromFile(pagePath);
 }
 
 void Font_Finalize()

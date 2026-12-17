@@ -7,7 +7,8 @@
 #   pwsh tools\fetch_assets.ps1 -Zip ..\TriggerOn-v1.0.0.zip
 #
 # A checkout older than this script can run it from a newer checkout with
-# -Client <path>, or by copying the script into the older checkout.
+# -Client <path>, or by copying the script into the older checkout. The default
+# target is the checkout containing the script.
 #
 # The pack ships inside the TriggerOn-<tag>.zip release asset; the script
 # extracts only resource\game.pak from it. The released pack holds a manifest
@@ -15,7 +16,7 @@
 # this checkout's assets.lock selects its manifest and is checked before the
 # file replaces resource\game.pak.
 param(
-    [string]$Client = (Get-Location).Path,
+    [string]$Client = '',
     [string]$Repository = 'ProjectTriggerOn/game_client',
     [string]$Tag = 'latest',
     # Local pak path for testing without a release download.
@@ -153,6 +154,9 @@ function Expand-PakFromZip {
     }
 }
 
+if (-not $Client) {
+    $Client = Split-Path -Parent $PSScriptRoot
+}
 if (-not (Test-Path -LiteralPath $Client -PathType Container)) {
     throw "Client directory not found: $Client"
 }
@@ -210,7 +214,28 @@ try {
         try {
             $release = Invoke-RestMethod -Uri $releaseUri -Headers $headers -UseBasicParsing
         } catch {
-            throw "Cannot read release '$Tag' of $Repository from GitHub: $($_.Exception.Message)"
+            $status = $null
+            if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+            if ($Tag -eq 'latest' -and $status -eq 404) {
+                # No non-prerelease release yet: fall back to the newest release,
+                # including prereleases.
+                $listUri = "https://api.github.com/repos/$Repository/releases?per_page=100"
+                try {
+                    $releases = Invoke-RestMethod -Uri $listUri -Headers $headers -UseBasicParsing
+                } catch {
+                    throw "Cannot list releases of $Repository from GitHub: $($_.Exception.Message)"
+                }
+                $release = $releases |
+                    Where-Object { -not $_.draft } |
+                    Sort-Object { $_.created_at } -Descending |
+                    Select-Object -First 1
+                if (-not $release) {
+                    throw "Cannot read release 'latest' of $Repository from GitHub: no published release found."
+                }
+                Write-Host "No non-prerelease latest release; using tag '$($release.tag_name)'."
+            } else {
+                throw "Cannot read release '$Tag' of $Repository from GitHub: $($_.Exception.Message)"
+            }
         }
         $releaseTag = $release.tag_name
         if (-not $releaseTag) { $releaseTag = $Tag }
@@ -239,5 +264,15 @@ try {
     }
 }
 
+$updated = @($destination)
+foreach ($config in @('Release', 'Debug')) {
+    $buildResource = Join-Path $Client "x64\$config\resource"
+    if (Test-Path -LiteralPath $buildResource -PathType Container) {
+        $buildPak = Join-Path $buildResource 'game.pak'
+        Copy-Item -LiteralPath $destination -Destination $buildPak -Force
+        $updated += $buildPak
+    }
+}
 $sizeMiB = [Math]::Round((Get-Item -LiteralPath $destination).Length / 1MB, 1)
-Write-Host "Installed game.pak for assets $lock at $destination ($sizeMiB MiB)."
+Write-Host "Installed game.pak for assets $lock ($sizeMiB MiB):"
+foreach ($path in $updated) { Write-Host "  $path" }
