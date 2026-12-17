@@ -422,6 +422,7 @@
     <ClInclude Include="Graphics\asset_fallback.h">
       <Filter>Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Graphics\color_math.h">
       <Filter>Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Graphics\shader_3d_unlit.h">

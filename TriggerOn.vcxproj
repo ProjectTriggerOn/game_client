@@ -344,6 +344,7 @@ exit /b 0
     <ClInclude Include="Graphics\reticle.h" />
     <ClInclude Include="Graphics\renderer.h" />
     <ClInclude Include="Graphics\scene_lighting.h" />
+    <ClInclude Include="Graphics\color_math.h" />
     <ClInclude Include="Graphics\shader.h" />
     <ClInclude Include="Graphics\shader_3d.h" />
     <ClInclude Include="Graphics\shader_3d_ani.h" />
