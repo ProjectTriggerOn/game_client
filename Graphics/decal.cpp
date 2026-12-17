@@ -43,7 +43,7 @@ namespace
 		const XMVECTOR t2 = XMVector3Cross(n, t1);
 
 		// Basis axes go in the matrix ROWS; with column packing floor decals
-		// render standing up. ImpactFx_Draw uses CULL_NONE, so winding doesn't matter.
+		// render standing up.
 		const XMMATRIX w = XMMatrixSet(
 			XMVectorGetX(t1), XMVectorGetY(t1), XMVectorGetZ(t1), 0.0f,
 			XMVectorGetX(t2), XMVectorGetY(t2), XMVectorGetZ(t2), 0.0f,
@@ -69,7 +69,7 @@ void Decal_Initialize()
 	// Standalone test build: no renderer, no texture to load.
 	g_BulletHoleTexId = -1;
 #else
-	g_BulletHoleTexId = Texture_LoadFromFile(L"resource/texture/bullet_hole.png", TextureColorSpace::Srgb);
+	g_BulletHoleTexId = Texture_LoadFromFile(L"resource/texture/bullet_hole.png", TextureColorSpace::Srgb, L"resource/fallback/bullet_hole.png");
 #endif
 	for (Decal& d : g_Decals) d.active = false;
 	g_DecalCursor = 0;

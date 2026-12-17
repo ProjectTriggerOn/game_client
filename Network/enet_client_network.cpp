@@ -154,17 +154,20 @@ void ENetClientNetwork::PollEvents()
                 {
                     MapInfo info;
                     std::memcpy(&info, event.packet->data + 1, sizeof(MapInfo));
+                    // The wire name is fixed-size and may not be NUL-terminated.
+                    char mapName[sizeof(info.name) + 1] = {};
+                    std::memcpy(mapName, info.name, sizeof(info.name));
                     if (m_ExpectedMapChecksum != 0 && info.checksum != m_ExpectedMapChecksum)
                     {
                         // Leave before joining, so a wrong-map client never
                         // takes a room slot or counts toward MIN_PLAYERS.
                         printf("[MAP] ERROR: checksum mismatch! server '%s' cksum=%08x local=%08x - disconnecting.\n",
-                               info.name, info.checksum, m_ExpectedMapChecksum);
+                               mapName, info.checksum, m_ExpectedMapChecksum);
                         enet_peer_disconnect(event.peer, 0);
                     }
                     else
                     {
-                        printf("[MAP] verified map '%s' cksum=%08x\n", info.name, info.checksum);
+                        printf("[MAP] verified map '%s' cksum=%08x\n", mapName, info.checksum);
                         if (m_JoinPhase == JoinPhase::VerifyingMap)
                             SendJoinRequest();
                     }

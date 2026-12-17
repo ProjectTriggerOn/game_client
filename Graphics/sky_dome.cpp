@@ -1,6 +1,7 @@
 #include "sky_dome.h"
 
 #include "direct3d.h"
+#include "light.h"
 #include "model.h"
 #include "shader_3d_unlit.h"
 #include "unlit_compensation.h"
@@ -19,6 +20,10 @@ namespace
 	// exposure and ACES, so they scale their linear radiance with the shared
 	// UnlitCompensation::kHdrTint (Graphics/unlit_compensation.h) to keep the
 	// pre-HDR brightness.
+
+	// Plain sky when the sky model is missing: the fog colour, so fogged
+	// geometry fades into it, or a daylight blue when the map has no fog.
+	const XMFLOAT3 kPlainSkyColor = { 0.55f, 0.66f, 0.80f };
 }
 
 bool SkyDome_Initialize(const char* assetPath)
@@ -34,7 +39,7 @@ bool SkyDome_Initialize(const char* assetPath)
 
 void SkyDome_Finalize()
 {
-	ModelRelease(g_pSkyDomeModel);
+	if (g_pSkyDomeModel) ModelRelease(g_pSkyDomeModel);
 	g_pSkyDomeModel = nullptr;
 }
 
@@ -47,7 +52,20 @@ void SkyDome_SetPosition(const DirectX::XMFLOAT3& position)
 
 void SkyDome_Draw()
 {
-	if (!g_pSkyDomeModel) return;
+	if (!g_pSkyDomeModel)
+	{
+		const LightEnvironment env = Light_GetEnvironment();
+		const XMFLOAT3 c = (env.fogEnabled && env.fogEnd > env.fogStart) ? env.fogColor : kPlainSkyColor;
+		const float color[4] = { c.x, c.y, c.z, 1.0f };
+		ID3D11RenderTargetView* rtv = nullptr;
+		Direct3D_GetDeviceContext()->OMGetRenderTargets(1, &rtv, nullptr);
+		if (rtv)
+		{
+			Direct3D_GetDeviceContext()->ClearRenderTargetView(rtv, color);
+			rtv->Release();
+		}
+		return;
+	}
 
 	Direct3D_SetDepthEnable(false);
 	Direct3D_SetCullMode(D3D11_CULL_NONE);

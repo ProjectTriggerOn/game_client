@@ -5,6 +5,8 @@
 #include "texture.h"
 #include "model.h"
 #include "color_math.h"
+#include "asset_fallback.h"
+#include "cube.h"
 #include <DirectXMath.h>
 
 #include "shader_3d.h"
@@ -25,6 +27,10 @@ struct Vertex3D
 namespace
 {
 	int g_TextureWhite = -1;
+
+	// Stand-in boxes for missing props: a neutral grey that reads under the
+	// map's lighting without being mistaken for any real material.
+	const XMFLOAT4 kPlaceholderColor = { 0.62f, 0.61f, 0.58f, 1.0f };
 	XMFLOAT3 ConvertPosition(const aiVector3D& src, bool isBlender)
 	{
 		if (!isBlender)
@@ -68,10 +74,10 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender,
 	// int; the cast avoids C4245.
 	model->AiScene = ModelAssetIo::ImportScene(FileName, static_cast<unsigned int>(aiProcessPreset_TargetRealtime_MaxQuality | aiProcess_ConvertToLeftHanded | aiProcess_GenBoundingBoxes));
 
-	// A map can reference an FBX the install lacks. Release builds return
-	// nullptr so ModelCatalog_Get's caller skips the prop.
+	// A map can reference an FBX the install lacks (licensed art is not in a
+	// public clone). Callers either skip the model or ask for a placeholder.
 	if (!model->AiScene) {
-		assert(false && "ModelLoad: aiImportFile failed");
+		AssetFallback_ReportMissing(FileName, ModelAssetIo::ImportError());
 		delete model;
 		return nullptr;
 	}
@@ -291,7 +297,7 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender,
 		// back to white plus its material colour.
 		if (FAILED(hr) || !texture)
 		{
-			assert(false && "ModelLoad: sidecar texture failed to load");
+			AssetFallback_ReportMissing(texFileName.c_str(), "drawing the mesh untextured");
 			if (resource) resource->Release();
 			continue;
 		}
@@ -303,13 +309,32 @@ MODEL* ModelLoad(const char* FileName, float scale, bool isBlender,
 	return model;
 }
 
+MODEL* ModelCreatePlaceholder(const char* FileName)
+{
+	MODEL* model = new MODEL;
+	model->VertexBuffer = nullptr;
+	model->IndexBuffer = nullptr;
+	// Without a table entry, a 1 m box standing on the origin keeps the prop
+	// visible where the map put it.
+	if (!AssetFallback_GetModelBounds(FileName, &model->LocalMin, &model->LocalMax))
+	{
+		model->LocalMin = XMFLOAT3(-0.5f, 0.0f, -0.5f);
+		model->LocalMax = XMFLOAT3(0.5f, 1.0f, 0.5f);
+	}
+	g_TextureWhite = Texture_LoadFromFile(L"resource/texture/white.png");
+	return model;
+}
+
 
 void ModelRelease(MODEL* model)
 {
-	for (unsigned int m = 0; m < model->AiScene->mNumMeshes; m++)
+	if (model->AiScene)
 	{
-		model->VertexBuffer[m]->Release();
-		model->IndexBuffer[m]->Release();
+		for (unsigned int m = 0; m < model->AiScene->mNumMeshes; m++)
+		{
+			model->VertexBuffer[m]->Release();
+			model->IndexBuffer[m]->Release();
+		}
 	}
 
 	delete[] model->VertexBuffer;
@@ -322,7 +347,7 @@ void ModelRelease(MODEL* model)
 	}
 
 
-	aiReleaseImport(model->AiScene);
+	if (model->AiScene) aiReleaseImport(model->AiScene);
 
 
 	delete model;
@@ -330,6 +355,16 @@ void ModelRelease(MODEL* model)
 
 void ModelDraw(MODEL* model, const DirectX::XMMATRIX& mtxW)
 {
+	if (!model->AiScene)
+	{
+		const XMFLOAT3& mn = model->LocalMin;
+		const XMFLOAT3& mx = model->LocalMax;
+		const XMMATRIX box = XMMatrixScaling(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z)
+		                   * XMMatrixTranslation((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f, (mn.z + mx.z) * 0.5f);
+		Cube_Draw(g_TextureWhite, box * mtxW, kPlaceholderColor);
+		return;
+	}
+
 	Shader_3D_Begin();
 	Shader_3D_SetWorldMatrix(mtxW);
 	Direct3D_GetDeviceContext()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -340,9 +375,10 @@ void ModelDraw(MODEL* model, const DirectX::XMMATRIX& mtxW)
 		aiMaterial* aiMaterial = model->AiScene->mMaterials[materialIndex];
 		aiMaterial->GetTexture(aiTextureType_DIFFUSE, 0, &texture);
 
-		if (texture.length != 0)
+		auto texIt = model->Texture.find(texture.data);
+		if (texIt != model->Texture.end())
 		{
-			Direct3D_GetDeviceContext()->PSSetShaderResources(0, 1, &model->Texture[texture.data]);
+			Direct3D_GetDeviceContext()->PSSetShaderResources(0, 1, &texIt->second);
 		}
 		else
 		{
@@ -367,6 +403,10 @@ void ModelDraw(MODEL* model, const DirectX::XMMATRIX& mtxW)
 void ModelDrawUnlit(MODEL* model, const DirectX::XMMATRIX& mtxW,
                     const DirectX::XMFLOAT4& tint)
 {
+	// Unlit models are the sky and the sight reticles; a box would only hide
+	// the scene, so their placeholders draw nothing.
+	if (!model->AiScene) return;
+
 	Shader_3DUnlit_Begin();
 	Shader_3DUnlit_SetWorldMatrix(mtxW);
 	Direct3D_GetDeviceContext()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -377,9 +417,10 @@ void ModelDrawUnlit(MODEL* model, const DirectX::XMMATRIX& mtxW,
 		aiMaterial* aiMaterial = model->AiScene->mMaterials[materialIndex];
 		aiMaterial->GetTexture(aiTextureType_DIFFUSE, 0, &texture);
 
-		if (texture.length != 0)
+		auto texIt = model->Texture.find(texture.data);
+		if (texIt != model->Texture.end())
 		{
-			Direct3D_GetDeviceContext()->PSSetShaderResources(0, 1, &model->Texture[texture.data]);
+			Direct3D_GetDeviceContext()->PSSetShaderResources(0, 1, &texIt->second);
 		}
 		else
 		{

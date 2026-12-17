@@ -19,7 +19,7 @@
 #include "frame_capture.h"
 
 
-static_assert(sizeof(Keyboard_State) == 256 / 8, "キーボード状態構造体のサイズ不一致");
+static_assert(sizeof(Keyboard_State) == 256 / 8, "Keyboard_State size mismatch");
 
 
 static Keyboard_State gState = {};

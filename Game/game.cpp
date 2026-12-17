@@ -32,7 +32,6 @@
 #include "texture.h"
 #include "fade.h"
 #include "font.h"
-#include "ui_widget.h"
 #include "ui_manager.h"
 #include "mouse.h"
 #include "audio.h"
@@ -158,7 +157,6 @@ void Game_Initialize()
 
 	g_OverlayTexId   = Texture_LoadFromFile(L"resource/texture/white.png");
 	Font_Initialize();
-	Widget_Initialize();
 	Map_Initialize();
 	Map_RegisterColliders(g_CollisionWorld);
 
@@ -221,8 +219,9 @@ bool Game_IsMatchFrozen()
 
 void Game_Update(double elapsed_time)
 {
-	// ESC is handled only here (the UI menus never bind it). State flips only;
-	// cursor mode, UI input level and the active page all derive from GameState.
+	// In the game scene ESC is handled only here; settings opened from the title
+	// menu handles its own Esc in JS. State flips only; cursor mode, UI input
+	// level and the active page all derive from GameState.
 	// Ignored during a masked scene transition: a PAUSE<->PLAY flip there would
 	// re-enable local prediction behind the loading curtain.
 	if (!SceneTransition_IsActive() && KeyLogger_IsTrigger(KK_ESCAPE))
@@ -699,7 +698,6 @@ void Game_Finalize()
 	ModelAni_Release(g_pModel0);
 	Map_Finalize();
 	Font_Finalize();
-	Widget_Finalize();
 	// Clear any death/respawn fade so a full-screen tint can't persist onto the
 	// next scene (e.g. quitting to title while dead).
 	Fade_Reset();

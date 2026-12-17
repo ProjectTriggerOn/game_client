@@ -16,6 +16,16 @@
         else if (e.target.closest('#title-quit'))     window.game?.quit?.();
     });
 
+    // ENTER on the title selects the focused menu button, or PLAY when none is focused.
+    document.addEventListener('keydown', (e) => {
+        if (window.Router?.current !== 'title') return;
+        if (e.key !== 'Enter' && e.keyCode !== 13) return;
+        const active = document.activeElement;
+        const focused = active?.closest?.('#page-title button');
+        const button = focused || document.getElementById('title-play');
+        if (button) { e.preventDefault(); button.click(); }
+    });
+
     // game.* is bound by C++ in OnDOMReady, which can race the router's async
     // page injection, so retry briefly if it is missing.
     function showVersion(attempt) {

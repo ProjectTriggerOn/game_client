@@ -13,20 +13,24 @@
 
     // Should match the defaults in config/config.toml.
     const DEFAULT_CONFIG = {
-        'input.sensitivity':    0.005,
-        'input.invert_y':       false,
-        'audio.master_volume':  1.0,
-        'audio.bgm_volume':     0.8,
-        'audio.sfx_volume':     1.0,
+        'client.window_width':  1920,
+        'client.window_height': 1080,
+        'input.sensitivity':    0.002,
+        'input.invert_y':       true,
+        'audio.master':         0.8,
+        'audio.sfx':            1.0,
+        'audio.ui':             0.8,
+        'audio.music':          0.6,
+        'audio.ambient':        0.5,
         'display.mode':         'windowed',
-        'display.fov':          90.0,
-        'display.width':        0,        // 0 = Native/Auto
-        'display.height':       0,
+        'display.width':        1920,
+        'display.height':       1080,
         'display.aspect_ratio': 'all',
         'display.monitor_index':0,
         'display.vsync':        true,
         'display.max_fps':      0,
-        'network.mode':         'remote',
+        'network.mode':         'mock',
+        'network.map':          'yard',
         'network.server_port':  7777,
         'network.local_host':   '127.0.0.1',
         'network.remote_host':  '127.0.0.1',
@@ -118,7 +122,6 @@
                     height:  config['display.height'],
                     monitor: config['display.monitor_index'],
                     vsync:   config['display.vsync'],
-                    fov:     config['display.fov'],
                     maxFps:  config['display.max_fps'],
                     aspect:  config['display.aspect_ratio'],
                 },
@@ -143,14 +146,6 @@
             console.log('[mock] revertDisplaySettings');
             stopRevert();
             window.onDisplayRevertTick?.(0);
-        },
-        getPlayerList() {
-            return [
-                { id: 1, name: 'You',   team: 'RED',  ready: true  },
-                { id: 2, name: 'Bot 1', team: 'RED',  ready: true  },
-                { id: 3, name: 'Bot 2', team: 'BLUE', ready: false },
-                { id: 4, name: 'Bot 3', team: 'BLUE', ready: true  },
-            ];
         },
         getVersion() {
             return 'mock-dev / ' + new Date().toISOString().slice(0, 10);
@@ -212,5 +207,5 @@
         buildOverlay();
     }
 
-    console.log('[mock_bridge] loaded — game.* stubbed, F1/F2 bound, overlay attached.');
+    console.log('[mock_bridge] loaded: game.* stubbed, F1/F2 bound, overlay attached.');
 })();

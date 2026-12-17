@@ -35,31 +35,45 @@ static int                gLastY = 0;
 static int                gRelativeX = INT32_MAX;
 static int                gRelativeY = INT32_MAX;
 static bool               gInFocus = true;
+static bool               gInitialized = false;
+static bool               gNoMouse = false;
 
 
 static void clipToWindow(void);
+
+static bool isNoMouseRequested(void)
+{
+    char value[8] = {};
+    DWORD len = GetEnvironmentVariableA("TRIGGERON_NO_MOUSE", value, (DWORD)sizeof(value));
+    return len == 1 && value[0] == '1';
+}
 
 
 void Mouse_Initialize(HWND window)
 {
     RtlZeroMemory(&gState, sizeof(gState));
 
-    assert(window != NULL);
+    gNoMouse = isNoMouseRequested();
+    assert(window != NULL || gNoMouse);
 
-    RAWINPUTDEVICE Rid;
-    Rid.usUsagePage = 0x01 /* HID_USAGE_PAGE_GENERIC */;
-    Rid.usUsage = 0x02     /* HID_USAGE_GENERIC_MOUSE */;
-    Rid.dwFlags = RIDEV_INPUTSINK;
-    Rid.hwndTarget = window;
-    RegisterRawInputDevices(&Rid, 1, sizeof(RAWINPUTDEVICE));
+    if (!gNoMouse) {
+        RAWINPUTDEVICE Rid;
+        Rid.usUsagePage = 0x01 /* HID_USAGE_PAGE_GENERIC */;
+        Rid.usUsage = 0x02     /* HID_USAGE_GENERIC_MOUSE */;
+        Rid.dwFlags = RIDEV_INPUTSINK;
+        Rid.hwndTarget = window;
+        RegisterRawInputDevices(&Rid, 1, sizeof(RAWINPUTDEVICE));
+    }
 
     gWindow = window;
     gMode = MOUSE_POSITION_MODE_ABSOLUTE;
 
-    if (!gScrollWheelValue) { gScrollWheelValue = CreateEventEx(nullptr, nullptr, CREATE_EVENT_MANUAL_RESET, EVENT_MODIFY_STATE | SYNCHRONIZE); }
-    if (!gRelativeRead) { gRelativeRead = CreateEventEx(nullptr, nullptr, CREATE_EVENT_MANUAL_RESET, EVENT_MODIFY_STATE | SYNCHRONIZE); }
-    if (!gAbsoluteMode) { gAbsoluteMode = CreateEventEx(nullptr, nullptr, 0, EVENT_MODIFY_STATE | SYNCHRONIZE); }
-    if (!gRelativeMode) { gRelativeMode = CreateEventEx(nullptr, nullptr, 0, EVENT_MODIFY_STATE | SYNCHRONIZE); }
+    if (!gNoMouse) {
+        if (!gScrollWheelValue) { gScrollWheelValue = CreateEventEx(nullptr, nullptr, CREATE_EVENT_MANUAL_RESET, EVENT_MODIFY_STATE | SYNCHRONIZE); }
+        if (!gRelativeRead) { gRelativeRead = CreateEventEx(nullptr, nullptr, CREATE_EVENT_MANUAL_RESET, EVENT_MODIFY_STATE | SYNCHRONIZE); }
+        if (!gAbsoluteMode) { gAbsoluteMode = CreateEventEx(nullptr, nullptr, 0, EVENT_MODIFY_STATE | SYNCHRONIZE); }
+        if (!gRelativeMode) { gRelativeMode = CreateEventEx(nullptr, nullptr, 0, EVENT_MODIFY_STATE | SYNCHRONIZE); }
+    }
 
     gLastX = 0;
     gLastY = 0;
@@ -67,6 +81,7 @@ void Mouse_Initialize(HWND window)
     gRelativeY = INT32_MAX;
 
     gInFocus = true;
+    gInitialized = true;
 }
 
 void Mouse_Finalize(void)
@@ -75,6 +90,12 @@ void Mouse_Finalize(void)
     SAFE_CLOSEHANDLE(gRelativeRead)
     SAFE_CLOSEHANDLE(gAbsoluteMode)
     SAFE_CLOSEHANDLE(gRelativeMode)
+
+    gWindow = NULL;
+    gMode = MOUSE_POSITION_MODE_ABSOLUTE;
+    gInFocus = false;
+    gInitialized = false;
+    gNoMouse = false;
 }
 
 void Mouse_GetState(Mouse_State* pState)
@@ -90,6 +111,9 @@ void Mouse_GetState(Mouse_State* pState)
 
     memcpy(pState, &gState, sizeof(gState));
     pState->positionMode = gMode;
+
+    if (!gInitialized || gNoMouse)
+        return;
 
     DWORD Result = WaitForSingleObjectEx(gScrollWheelValue, 0, FALSE);
     if (Result == WAIT_FAILED) { return; }
@@ -117,7 +141,12 @@ void Mouse_GetState(Mouse_State* pState)
 void Mouse_ResetScrollWheelValue(void)
 {
     if (FrameCapture_IsActive()) return;
-    SetEvent(gScrollWheelValue);
+    if (!gInitialized || gNoMouse)
+        return;
+
+    if (gScrollWheelValue) {
+        SetEvent(gScrollWheelValue);
+    }
 }
 
 Mouse_PositionMode Mouse_GetMode(void)
@@ -130,12 +159,15 @@ void Mouse_SetMode(Mouse_PositionMode mode)
 {
     // Capture mode never enters relative/captured mode; the cursor stays free.
     if (FrameCapture_IsActive()) return;
+    if (!gInitialized || gNoMouse)
+        return;
     if (gMode == mode)
         return;
 
-    SetEvent((mode == MOUSE_POSITION_MODE_ABSOLUTE) ? gAbsoluteMode : gRelativeMode);
+    if (gWindow == NULL)
+        return;
 
-    assert(gWindow != NULL);
+    SetEvent((mode == MOUSE_POSITION_MODE_ABSOLUTE) ? gAbsoluteMode : gRelativeMode);
 
     TRACKMOUSEEVENT tme;
     tme.cbSize = sizeof(tme);
@@ -147,11 +179,17 @@ void Mouse_SetMode(Mouse_PositionMode mode)
 
 bool Mouse_IsConnected(void)
 {
+    if (!gInitialized || gNoMouse)
+        return false;
+
     return GetSystemMetrics(SM_MOUSEPRESENT) != 0;
 }
 
 bool Mouse_IsVisible(void)
 {
+    if (!gInitialized || gNoMouse)
+        return true;
+
     if (gMode == MOUSE_POSITION_MODE_RELATIVE) {
         return false;
     }
@@ -164,6 +202,9 @@ bool Mouse_IsVisible(void)
 
 void Mouse_SetVisible(bool visible)
 {
+    if (!gInitialized || gNoMouse)
+        return;
+
     // Capture mode keeps the cursor visible (never hidden/locked).
     if (FrameCapture_IsActive()) visible = true;
     if (gMode == MOUSE_POSITION_MODE_RELATIVE) {
@@ -182,61 +223,121 @@ void Mouse_SetVisible(bool visible)
 
 void Mouse_ProcessMessage(UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (!gInitialized)
+        return;
+
     // Capture mode ignores native mouse input: no buttons, wheel, deltas or
     // capture, clipping or cursor changes.
     if (FrameCapture_IsActive()) return;
 
-    HANDLE evts[3] = {
-        gScrollWheelValue,
-        gAbsoluteMode,
-        gRelativeMode
-    };
+    if (!gNoMouse) {
+        HANDLE evts[3] = {
+            gScrollWheelValue,
+            gAbsoluteMode,
+            gRelativeMode
+        };
 
-    switch (WaitForMultipleObjectsEx(_countof(evts), evts, FALSE, 0, FALSE))
-    {
-    case WAIT_OBJECT_0:
-        gState.scrollWheelValue = 0;
-        ResetEvent(evts[0]);
+        switch (WaitForMultipleObjectsEx(_countof(evts), evts, FALSE, 0, FALSE))
+        {
+        case WAIT_OBJECT_0:
+            gState.scrollWheelValue = 0;
+            ResetEvent(evts[0]);
+            break;
+
+        case (WAIT_OBJECT_0 + 1):
+        {
+            gMode = MOUSE_POSITION_MODE_ABSOLUTE;
+            ClipCursor(nullptr);
+
+            POINT point;
+            point.x = gLastX;
+            point.y = gLastY;
+
+            // Show the cursor before moving it, so Remote Desktop keeps working
+            ShowCursor(TRUE);
+
+            if (MapWindowPoints(gWindow, nullptr, &point, 1)) {
+                SetCursorPos(point.x, point.y);
+            }
+
+            gState.x = gLastX;
+            gState.y = gLastY;
+        }
         break;
 
-    case (WAIT_OBJECT_0 + 1):
-    {
-        gMode = MOUSE_POSITION_MODE_ABSOLUTE;
-        ClipCursor(nullptr);
+        case (WAIT_OBJECT_0 + 2):
+        {
+            ResetEvent(gRelativeRead);
 
-        POINT point;
-        point.x = gLastX;
-        point.y = gLastY;
+            gMode = MOUSE_POSITION_MODE_RELATIVE;
+            gState.x = gState.y = 0;
+            gRelativeX = INT32_MAX;
+            gRelativeY = INT32_MAX;
 
-        // Show the cursor before moving it, so Remote Desktop keeps working
-        ShowCursor(TRUE);
+            ShowCursor(FALSE);
 
-        if (MapWindowPoints(gWindow, nullptr, &point, 1)) {
-            SetCursorPos(point.x, point.y);
+            clipToWindow();
         }
+        break;
 
-        gState.x = gLastX;
-        gState.y = gLastY;
+        case WAIT_FAILED:
+            return;
+        }
     }
-    break;
 
-    case (WAIT_OBJECT_0 + 2):
-    {
-        ResetEvent(gRelativeRead);
+    if (!gNoMouse) {
+        HANDLE evts[3] = {
+            gScrollWheelValue,
+            gAbsoluteMode,
+            gRelativeMode
+        };
 
-        gMode = MOUSE_POSITION_MODE_RELATIVE;
-        gState.x = gState.y = 0;
-        gRelativeX = INT32_MAX;
-        gRelativeY = INT32_MAX;
+        switch (WaitForMultipleObjectsEx(_countof(evts), evts, FALSE, 0, FALSE))
+        {
+        case WAIT_OBJECT_0:
+            gState.scrollWheelValue = 0;
+            ResetEvent(evts[0]);
+            break;
 
-        ShowCursor(FALSE);
+        case (WAIT_OBJECT_0 + 1):
+        {
+            gMode = MOUSE_POSITION_MODE_ABSOLUTE;
+            ClipCursor(nullptr);
 
-        clipToWindow();
-    }
-    break;
+            POINT point;
+            point.x = gLastX;
+            point.y = gLastY;
 
-    case WAIT_FAILED:
-        return;
+            // Show the cursor before moving it, so Remote Desktop keeps working
+            ShowCursor(TRUE);
+
+            if (MapWindowPoints(gWindow, nullptr, &point, 1)) {
+                SetCursorPos(point.x, point.y);
+            }
+
+            gState.x = gLastX;
+            gState.y = gLastY;
+        }
+        break;
+
+        case (WAIT_OBJECT_0 + 2):
+        {
+            ResetEvent(gRelativeRead);
+
+            gMode = MOUSE_POSITION_MODE_RELATIVE;
+            gState.x = gState.y = 0;
+            gRelativeX = INT32_MAX;
+            gRelativeY = INT32_MAX;
+
+            ShowCursor(FALSE);
+
+            clipToWindow();
+        }
+        break;
+
+        case WAIT_FAILED:
+            return;
+        }
     }
 
     switch (message)
@@ -246,7 +347,7 @@ void Mouse_ProcessMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
             gInFocus = true;
 
-            if (gMode == MOUSE_POSITION_MODE_RELATIVE) {
+            if (!gNoMouse && gMode == MOUSE_POSITION_MODE_RELATIVE) {
 
                 gState.x = gState.y = 0;
                 ShowCursor(FALSE);
@@ -262,6 +363,9 @@ void Mouse_ProcessMessage(UINT message, WPARAM wParam, LPARAM lParam)
         return;
 
     case WM_INPUT:
+        if (gNoMouse)
+            return;
+
         if (gInFocus && gMode == MOUSE_POSITION_MODE_RELATIVE) {
 
             RAWINPUT raw;
@@ -310,32 +414,44 @@ void Mouse_ProcessMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
     case WM_LBUTTONDOWN:
         gState.leftButton = true;
-        SetCapture(gWindow);
+        if (!gNoMouse) {
+            SetCapture(gWindow);
+        }
         break;
 
     case WM_LBUTTONUP:
         gState.leftButton = false;
-        ReleaseCapture();
+        if (!gNoMouse) {
+            ReleaseCapture();
+        }
         break;
 
     case WM_RBUTTONDOWN:
         gState.rightButton = true;
-        SetCapture(gWindow);
+        if (!gNoMouse) {
+            SetCapture(gWindow);
+        }
         break;
 
     case WM_RBUTTONUP:
         gState.rightButton = false;
-        ReleaseCapture();
+        if (!gNoMouse) {
+            ReleaseCapture();
+        }
         break;
 
     case WM_MBUTTONDOWN:
         gState.middleButton = true;
-        SetCapture(gWindow);
+        if (!gNoMouse) {
+            SetCapture(gWindow);
+        }
         break;
 
     case WM_MBUTTONUP:
         gState.middleButton = false;
-        ReleaseCapture();
+        if (!gNoMouse) {
+            ReleaseCapture();
+        }
         break;
 
     case WM_MOUSEWHEEL:
@@ -389,7 +505,8 @@ void Mouse_ProcessMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
 void clipToWindow(void)
 {
-    assert(gWindow != NULL);
+    if (!gInitialized || gNoMouse || gWindow == NULL)
+        return;
 
     RECT rect;
     GetClientRect(gWindow, &rect);
@@ -417,9 +534,8 @@ void clipToWindow(void)
 void Mouse_RefreshClipRect(void)
 {
     if (FrameCapture_IsActive()) return;
-    if (gMode != MOUSE_POSITION_MODE_RELATIVE || !gInFocus || gWindow == NULL)
+    if (!gInitialized || gNoMouse || gMode != MOUSE_POSITION_MODE_RELATIVE || !gInFocus || gWindow == NULL)
         return;
 
     clipToWindow();
 }
-

@@ -1,0 +1,3 @@
+# Asset paths replaced in the pak by substitute files tracked in this repo.
+# One '<asset path> = <replacement file>' per line; '#' starts a comment.
+resource/texture/cube_tex.png = resource/fallback/cube_tex.png

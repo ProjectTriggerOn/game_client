@@ -14,9 +14,12 @@ void Texture_Finalize(void);
 // is filename + colour space, so the same file may be loaded once per space.
 enum class TextureColorSpace { Srgb, Linear };
 
-//戻り値：管理番号。読み込めなかった場合は-1
+// Returns the slot id, or -1 when no slot is free.
+// A file that fails to load is logged once and replaced by fallbackFilename,
+// or by a shared checker texture when that is null or also fails.
 int Texture_LoadFromFile(const wchar_t* filename,
-                         TextureColorSpace colorSpace = TextureColorSpace::Linear);
+                         TextureColorSpace colorSpace = TextureColorSpace::Linear,
+                         const wchar_t* fallbackFilename = nullptr);
 
 void Texture_AllRelease();
 

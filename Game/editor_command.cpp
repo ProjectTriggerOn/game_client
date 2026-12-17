@@ -71,8 +71,6 @@ void MoveCommand::Undo() {
         c.min = m_Before;
         c.max = { m_Before.x + m_Size.x, m_Before.y + m_Size.y, m_Before.z + m_Size.z }; }
 }
-void MoveCommand::Apply(const XMFLOAT3&, const XMFLOAT3&, bool) {}   // unused helper stub
-
 ScaleCommand::ScaleCommand(EditorMap& map, ElemKind kind, int index,
                            const XMFLOAT3& bA, const XMFLOAT3& bB, const XMFLOAT3& aA, const XMFLOAT3& aB)
     : m_Map(map), m_Kind(kind), m_Index(index), m_BeforeA(bA), m_BeforeB(bB), m_AfterA(aA), m_AfterB(aB) {}
@@ -100,14 +98,14 @@ void RotateCommand::Undo() {
 }
 
 AddBoxCommand::AddBoxCommand(EditorMap& map, const PlacedBox& box) : m_Map(map), m_Box(box) {}
-void AddBoxCommand::Do()   { m_Index = (int)m_Map.boxes.size(); m_Map.boxes.push_back(m_Box); }
+void AddBoxCommand::Do()   { m_Map.boxes.push_back(m_Box); }
 void AddBoxCommand::Undo() { m_Map.boxes.pop_back(); }
 
 AddModelCommand::AddModelCommand(EditorMap& map, const PlacedModel& model, const EditorCollider& collider)
     : m_Map(map), m_Model(model), m_Col(collider) {}
 void AddModelCommand::Do() {
-    m_ModelIndex = (int)m_Map.models.size(); m_Map.models.push_back(m_Model);
-    m_ColIndex   = (int)m_Map.colliders.size(); m_Map.colliders.push_back(m_Col);
+    m_Map.models.push_back(m_Model);
+    m_Map.colliders.push_back(m_Col);
 }
 void AddModelCommand::Undo() { m_Map.colliders.pop_back(); m_Map.models.pop_back(); }
 

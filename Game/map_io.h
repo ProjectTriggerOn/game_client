@@ -179,8 +179,11 @@ inline bool Read(const char* path, MapData& out) {
     std::memcpy(&h, base, sizeof(h));
     if (std::memcmp(h.magic, MAP_MAGIC, 4) != 0) return false;
     if (h.version != MAP_VERSION) return false;
-    if (h.collisionOffset + h.collisionSize > total) return false;
-    if (h.visualOffset + h.visualSize > total) return false;
+    // Compare before subtracting so the 32-bit offset + size sums cannot wrap.
+    if (h.collisionSize > total || h.collisionOffset > total - h.collisionSize) return false;
+    if (h.visualSize > total || h.visualOffset > total - h.visualSize) return false;
+    if (h.thumbnailSize > 0 &&
+        (h.thumbnailSize > total || h.thumbnailOffset > total - h.thumbnailSize)) return false;
 
     std::memcpy(out.name,   h.name,   sizeof(out.name));
     std::memcpy(out.author, h.author, sizeof(out.author));
@@ -208,9 +211,9 @@ inline bool Read(const char* path, MapData& out) {
         for (uint32_t i = 0; i < ln; i++) { MapLight l; if (!ReadPod(base, total, cur, l)) return false; out.lights.push_back(l); }
         if (!ReadPod(base, total, cur, out.env)) return false;
     }
-    // Thumbnail (optional)
+    // Thumbnail (optional, bounds already verified above)
     out.thumbnail.clear();
-    if (h.thumbnailSize > 0 && h.thumbnailOffset + h.thumbnailSize <= total) {
+    if (h.thumbnailSize > 0) {
         out.thumbnail.assign(base + h.thumbnailOffset, base + h.thumbnailOffset + h.thumbnailSize);
     }
     return true;

@@ -15,6 +15,7 @@
 
 
 
+// AiScene is null for a placeholder: no meshes, only the bounds.
 struct MODEL
 {
 	const aiScene* AiScene = nullptr;
@@ -44,6 +45,10 @@ struct MODEL
 // asset's real units and orientation.
 MODEL* ModelLoad(const char* FileName, float scale = 1.0f, bool isBlender = false,
                  bool bakeNodeTransforms = false);
+// Stands in for an FBX that failed to load. ModelDraw draws it as a box of the
+// real asset's bounds (resource/fallback/model_bounds.txt), or a 1 m box when
+// the table has no entry; ModelDrawUnlit draws nothing.
+MODEL* ModelCreatePlaceholder(const char* FileName);
 void ModelRelease(MODEL* model);
 void ModelDraw(MODEL* model,const DirectX::XMMATRIX& mtxW);
 // `tint` multiplies each material's linear diffuse colour before the draw.

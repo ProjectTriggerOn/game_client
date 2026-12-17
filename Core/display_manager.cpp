@@ -407,7 +407,6 @@ std::string GetInfoJson() {
     s += "\"height\":";    s += std::to_string(g_current.reqH);          s += ",";
     s += "\"monitor\":";   s += std::to_string(g_current.monitor);       s += ",";
     s += "\"vsync\":";     s += (cfg.Get("display.vsync").AsBool() ? "true" : "false"); s += ",";
-    s += "\"fov\":";       s += std::to_string((int)cfg.Get("display.fov").AsFloat());  s += ",";
     s += "\"maxFps\":";    s += std::to_string((int)cfg.Get("display.max_fps").AsInt()); s += ",";
     s += "\"aspect\":\"";  s += JsonEscape(aspect);                      s += "\"";
     s += "},";

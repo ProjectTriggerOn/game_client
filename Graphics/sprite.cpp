@@ -32,7 +32,7 @@ struct Vertex
 void Sprite_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 {
 	if (!pDevice || !pContext) {
-		hal::dout << "Sprite_Initialize() : 与えられたデバイスかコンテキストが不正です" << std::endl;
+		hal::dout << "Sprite_Initialize() : the given device or device context is invalid" << std::endl;
 		return;
 	}
 

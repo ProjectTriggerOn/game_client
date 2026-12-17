@@ -186,7 +186,7 @@ const AssetInfo& Measure(const std::string& stem) {
     const float height = info.mx[1] - info.mn[1];
     if (height < 0.02f || height > 12.0f)
         Fail(stem + ": implausible height " + std::to_string(height) +
-             " m — unit detection or the asset export is wrong");
+             " m; unit detection or the asset export is wrong");
 
     info.ok = true;
     return g_AssetCache.emplace(stem, info).first->second;

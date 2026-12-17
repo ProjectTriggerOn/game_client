@@ -10,7 +10,8 @@ void ModelCatalog_Init(const char* dir);
 int         ModelCatalog_Count();
 const char* ModelCatalog_Name(int i);            // "" if out of range
 
-// nullptr if the name is unknown or the load failed.
+// nullptr for an empty name. An FBX that fails to load comes back as a
+// placeholder box (ModelCreatePlaceholder).
 MODEL* ModelCatalog_Get(const char* assetName);
 
 void ModelCatalog_Finalize();

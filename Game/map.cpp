@@ -215,7 +215,7 @@ bool Map_HasEnvironment() {
 }
 
 void Map_Initialize() {
-	g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg", TextureColorSpace::Srgb);
+	g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg", TextureColorSpace::Srgb, L"resource/fallback/stone.png");
 
 	// Slot 0 is stone (the fallback); slot ids are part of authored .map data.
 	// The yard draws its containers, crates and walls as FBX props, so the only
@@ -282,7 +282,7 @@ void Map_Draw() {
 		Cube_Draw(texId, mtxW);
 	}
 
-	// ModelCatalog_Get returns (and caches) nullptr for failed loads; skip them.
+	// A failed load comes back as a placeholder box; nullptr only for an empty name.
 	for (const auto& p : g_Props) {
 		MODEL* model = ModelCatalog_Get(p.asset.c_str());
 		if (!model) continue;

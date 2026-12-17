@@ -15,7 +15,7 @@ Direct3D 11 / Win32 ベースのマルチプレイヤー FPS ゲームクライ�
 - **最大 10 人**（5v5 のチーム戦）。チームカラーのモデルをサーバーステートから描画
 - **3 つの接続モード**: mock（オフライン）、local（LAN）、remote（インターネット）
 - **スケルタルアニメーション**: ASSIMP によるモデル読み込み、スナップショットベースのクロスフェードと加算ブレンディング
-- **Ultralight による HTML/CSS/JS UI**: タイトルメニュー、ゲーム内 HUD、ポーズ / 設定オーバーレイを単一ページアプリ（SPA）として 3D シーンの上に合成します。設定はエンジンへ即時反映され（例: マウス感度）、自動生成される `user_settings.toml` に保存されて次回起動時も維持されます。Debug ビルドでは `ui_src/` の変更をホットリロードします。
+- **Ultralight による HTML/CSS/JS UI**: タイトルメニュー、ゲーム内 HUD、ポーズ / 設定オーバーレイを単一ページアプリ（SPA）として 3D シーンの上に合成します。設定はエンジンへ即時反映され（例: マウス感度）、SAVE を押したとき（表示設定の変更は APPLY の後の KEEP）に自動生成される `user_settings.toml` へ書き出されて次回起動時も維持されます。Debug ビルドでは `ui_src/` の変更をホットリロードします。
 - **3D オーディオ**: バックエンド非依存のファサードの下に miniaudio を置き、4 系統のミックスバス（SFX / UI / Music / Ambient）、優先度つき奪取に対応したボイスプール、TOML の音表を持ちます。ゲーム内の効果音（発砲・リロード・ジャンプ・着地・被弾・死亡・キル確定、プレイヤーごとの足音メトロノーム）は連続するサーバースナップショットの差分からクライアント側で導出するため、専用のプロトコルメッセージは不要です。ローカルプレイヤー自身の銃声 / ADS 音は予測系から鳴らすので、往復遅延の影響を受けません。バス音量は即時反映の設定です。
 - **リコイルと射撃感**: 見た目だけ跳ね上がるパンチ、実際に狙点がずれるキック、ブルームを `fireCounter` から（乱数なしで）ローカル予測し、同じ `recoil_math.h` を持つサーバーの値と突き合わせて補正します。クロスヘアは実際の拡散コーンに追従し、ADS 中はフェードアウトします。ヒットマーカーと被弾時のビネットもあります。
 - **着弾エフェクト**: 当たり判定ワールドへのローカルレイキャストから、面に沿った弾痕デカール（固定長リングバッファ）と火花パーティクルを生成します。
@@ -28,7 +28,10 @@ Direct3D 11 / Win32 ベースのマルチプレイヤー FPS ゲームクライ�
 - **OS**: Windows 10 以降
 - **IDE**: Visual Studio 2022（プラットフォームツールセット v143）
 - **C++ 規格**: C++17
-- **Ultralight SDK 1.4.0**（win-x64）: `ThirdParty/ultralight/` に同梱（`include/`・`lib/`・`resources/`）。4 つのランタイム DLL（`Ultralight.dll`・`UltralightCore.dll`・`WebCore.dll`・`AppCore.dll`）を `ThirdParty/ultralight/bin/` に置く必要があります（ポストビルドで実行ファイルの隣にコピーされます）。SDK は <https://ultralig.ht/> から取得してください。
+- **PowerShell**: 取得スクリプトには PowerShell 7（`pwsh`）を使用します（Windows PowerShell 5.1 でも `powershell -File tools\...` で実行できます）
+- **7-Zip または Windows 11 / Server 2022**: `tools/fetch_ultralight.ps1` は SDK のアーカイブを、7-Zip があればそれで、なければ組み込みの `tar.exe` で展開します
+- **Python 3.10 以降と Pillow**: 素材パック関連のツールとそのテストに必要です
+- **Ultralight SDK 1.4.0**（win-x64）: `tools\fetch_ultralight.ps1` が `ThirdParty/ultralight/` に取得します。4 つのランタイム DLL（`Ultralight.dll`・`UltralightCore.dll`・`WebCore.dll`・`AppCore.dll`）は `ThirdParty/ultralight/bin/` に置かれ、ポストビルドで実行ファイルの隣にコピーされます。SDK はスクリプトまたは <https://ultralig.ht/> から取得できます。
 
 ## ビルド
 
@@ -38,26 +41,85 @@ Direct3D 11 / Win32 ベースのマルチプレイヤー FPS ゲームクライ�
 
 **コマンドライン:**
 
+`msbuild` に PATH が通った Visual Studio 開発者用 PowerShell（または x64 Native Tools コマンドプロンプト）から実行します:
+
 ```
 msbuild TriggerOn.sln /p:Configuration=Release /p:Platform=x64
 ```
+
+**初回ビルド前**に、リポジトリのルートで取得スクリプトを一度だけ実行します:
+
+```
+pwsh tools\fetch_ultralight.ps1
+```
+
+スクリプトは公式の 1.4.0 SDK をダウンロードしてチェックサムを検証し、`ThirdParty/ultralight/` に展開します。SDK を使用すると Ultralight Free License Agreement（`ThirdParty/ultralight/license/LICENSE.txt`）に同意したものとみなされます。スクリプトがまだない古いチェックアウトでは、新しいチェックアウトから `-Client <path>` を付けて実行するか、スクリプトをコピーして使います。
 
 ポストビルドステップでは以下を行います。
 
 - HLSL シェーダーを `.cso` にコンパイル（UI 合成用の `ui_vs` / `ui_ps` を含む）し、`resource/shader/` にコピー
 - Ultralight の DLL と `assimp-vc143-mt.dll` を実行ファイルの隣（`$(TargetDir)`）にコピーし、ビルドツリーのまま起動できるようにする（配布 zip ではこれらは `bin/` に入ります）
-- **Release** のみ: `ui_src/` を `resource/ui/` に、`ThirdParty/ultralight/resources/` を `resource/ultralight/resources/` にミラーリングしてビルド成果物に同梱
+- **Release** のみ: `ui_src/` を `resource/ui/` に（ブラウザ専用の `dev.html` と `dev/`、Debug 専用のフラッド負荷 / ストレステストパネル `flood.js`・`flood.css` を除く）、`ThirdParty/ultralight/resources/` を `resource/ultralight/resources/` にミラーリングしてビルド成果物に同梱
 
 **Debug** ではどちらもソースツリーから直接読み込むため、ホットリロードが使えます。
 
+## 素材
+
+ライセンス素材のモデル・テクスチャ・音声（Low Poly Shooter Pack とその他の入手元の一部のファイル）はこのリポジトリに含まれていません。素材がなくてもビルド・実行はできます。足りないモデルは代替素材として実寸の箱で描画され、一人称の腕と武器は表示されず、空は単色になり、音は鳴りません。代替素材は `resource/fallback/` にあり、`tools/gen_fallback_assets.py` と `tools/fallback_bounds.cpp` で生成しています。足りないファイルはログが有効な場合に `logs/<timestamp>/asset.log` に一度ずつ記録されます。
+
+ライセンス素材を使って遊ぶには、リリース zip（`TriggerOn-<tag>.zip`）から変換済みパックを取り出します。
+
+```
+pwsh tools\fetch_assets.ps1
+```
+
+スクリプトはこのリポジトリの GitHub リリース zip をダウンロードします。既定の `-Tag latest` では latest リリースを取得し、404 が返った場合はドラフト以外の最新リリース（プレリリースを含む）にフォールバックして、選んだタグを表示します。その中の `resource/game.pak` だけを取り出して `resource/game.pak` に置き、このチェックアウトの `assets.lock` に対応するマニフェストがあることを確認します。`x64\Release\resource\` と `x64\Debug\resource\` が既に存在する場合はそれぞれの `game.pak` も更新するため、再ビルドせずに既存のビルドでそのまま使えます。リリースに単独の `game.pak` は公開されていません。1 つのリリースパックが `Core/asset_files.cpp` を含むすべてのクライアントコミットに対応します。
+
+オプション: `-Client <path>` で対象のチェックアウトを指定（既定はスクリプトが置かれているチェックアウト）、`-Tag <tag>` で `latest` の代わりに特定のリリースタグを指定、`-Repository <owner/name>` で GitHub リポジトリを上書き（既定は `ProjectTriggerOn/game_client`）、`-Source <pak>` でローカルのパックファイルをコピー、`-Zip <zip>` でローカルのリリース zip からパックを取り出します。`-Source` と `-Zip` は同時に指定できず、指定するとダウンロードは行いません。スクリプトがまだない古いコミットでは、新しいチェックアウトから `-Client <path>` を付けて実行するか、スクリプトをコピーして使います。
+
+非公開リポジトリ `game_assets` にアクセスできる場合は、このリポジトリの隣に clone し、クライアント側で次を実行します。
+
+```
+pwsh ..\game_assets\link.ps1
+```
+
+これは開発と変換のため、元のファイルをそのまま `resource\` に置きます。`assets.lock` には各クライアントコミットが対応する `game_assets` のコミットが書かれているので、コミットを切り替えたら再実行してください。スクリプトが `.git/info/exclude` を変更するのは、自身の目印付きブロックを追加または更新するときだけです（それ以外はファイルに触れません）。UTF-8（BOM なし）と既存の改行コードを保ち、クライアントが追跡しているファイルは削除せず、そのパスを報告します。リリース用ワークフローも `ASSETS_DEPLOY_KEY` シークレットに保存した読み取り専用のデプロイキーを使って同じリポジトリから変換済みパックを作ります。
+
+ライセンス素材には元の形で公開してはいけないものがあります。`tools/pak_override.txt` に`<素材パス> = <置換ファイル>` を 1 行に 1 つずつ（`#` コメント可）記載すると、`build_pak.py` は既定で（`--override-file` で別ファイルを指定可能）そのパスのあるすべてのマニフェストに、クライアントリポジトリに含まれる置換ファイルを実素材と同じように変換して格納します。`test_asset_files.py --verify` は格納エントリが変換済みの置換ファイルと一致し、元のブロブがパックに含まれないことを確認します。現在は`resource/texture/cube_tex.png` を生成された無地グリッドの `resource/fallback/cube_tex.png` に置き換えています。
+
+### ローカルテスト用の素材パック
+
+Windows で Python 3.10 以降と非公開の素材リポジトリを用意し、ビルド前にクライアントのルートで実行します。
+
+~~~powershell
+python tools/build_pak.py --assets ../game_assets --output resource/game.pak
+~~~
+
+`--since <クライアントのコミット>` を付けると、そのコミットとローカルの各ブランチでそこから派生したコミットが使う素材をまとめられます。ツールは Git にコミット済みの素材を直接読み込みます。`--cook` を付けないパックは元の素材が圧縮された状態で入っているため、ローカルテスト専用です。公開しないでください。
+
+MSBuild は `assets.lock` の値を実行ファイルに埋め込みます。コミットを切り替えたら再ビルドしてください。起動時に該当バージョンを選び、索引とデータのハッシュを検証します。破損やバージョンの不一致があると起動を中止します。個別の素材ファイルや代替素材を使う場合はパックを削除して再ビルドしてください。パックに対応する前のクライアントには個別のファイルが必要です。
+
+x64 の Visual Studio 開発者用コマンドプロンプトで `python tools/test_build_pak.py` と `python tools/test_asset_files.py` を実行できます。実際の素材と照合するには、後者に `--verify resource/game.pak` と、作成時と同じ `--assets`、`--since` の指定を追加します。
+
+実行用の形式に変換する場合は、Pillow をインストールし、x64 の Visual Studio 開発者用コマンドプロンプトから次のコマンドを実行します。履歴を含める場合は両方に同じ `--since` を指定してください。
+
+~~~powershell
+python tools/build_pak.py --assets ../game_assets --output resource/game.pak --cook
+python tools/test_asset_files.py --assets ../game_assets --verify resource/game.pak
+~~~
+
+変換後もクライアントが参照するパスは同じです。変換済みのパックを読み込むには TRIGPAK2 対応のクライアントが必要です。リリース用ワークフローはこの形式のパックを作って公開しており、実行時の形式だけが入るため元の FBX・PNG・WAV や書き出し元のメタデータは含みません。
+
+自動テストでは、起動前にテスト対象プロセスの環境変数 `TRIGGERON_NO_MOUSE=1` を設定すると、マウス入力とカーソルの拘束を無効にできます。ウィンドウの表示とキーボード入力には影響しません。
+
 ## 設定
 
-実行ファイルの隣の `config/` フォルダにある `config/config.toml` を編集してください。各項目の説明は同ファイルのコメントにあり、以下は項目の一覧です。ゲーム内で変更した設定は `config/user_settings.toml`（自動生成のオーバーレイ）に書き出され、`config.toml` より優先されます。このファイルは手で編集するものではありません。
+実行ファイルの隣の `config/` フォルダにある `config/config.toml` を編集してください。各項目の説明は同ファイルのコメントにあり、以下は項目の一覧です。ゲーム内で変更した設定はその場でエンジンに反映されますが、`config/user_settings.toml` へ書き出されるのは SAVE を押したときだけです。表示モード・解像度・モニターの変更では、APPLY の後に KEEP を押すと書き出されます（その時点で未保存のほかのライブ設定も一緒に保存されます）。`user_settings.toml` は `config.toml` より優先される自動生成のオーバーレイで、手で編集するものではありません。
 
 ```toml
 [network]
 mode        = "mock"      # "mock" | "local" | "remote"
-map         = "yard"  # resource/maps/<name>。サーバーの --map と一致させること
+map         = "yard"      # resource/maps/<name>。サーバーの --map と一致させること
 server_port = 7777
 local_host  = "127.0.0.1"
 remote_host = "127.0.0.1"
@@ -67,24 +129,28 @@ remote_host = "127.0.0.1"
 window_width  = 1920
 window_height = 1080
 
+[input]
+# マウス操作。即時反映されます。
+sensitivity = 0.002    # マウス入力 1 カウントあたりの回転角（ラジアン）
+invert_y    = true     # 垂直方向の視点移動を反転
+
 [display]
 # mode / width / height / monitor_index は設定画面の APPLY で適用され、15 秒以内に
 # 確定しなければ自動で元に戻ります（黒画面になるモードでも復帰できます）。
-# vsync / fov / max_fps は即時反映です。
+# KEEP で確定して保存されます。vsync / max_fps は即時反映です。
 mode          = "windowed"   # "windowed" | "borderless" | "exclusive"
 width         = 1920         # 0 = ネイティブ / 自動
 height        = 1080
 aspect_ratio  = "all"        # UI 側のフィルタのみ: "all" | "16:9" | "16:10" | "21:9" | "4:3"
 monitor_index = 0            # DXGI 出力インデックス（0 = プライマリ）
 vsync         = true
-fov           = 90.0         # FPS カメラの垂直 FOV（度）
 max_fps       = 0            # フレーム上限、0 = 無制限
 
 [weapon]
 reticle_scale = 2.5          # レッドドットの表示倍率（即時反映）
 
 [log]
-enabled = true
+enabled = false
 root    = "logs"
 
 [debug]
@@ -114,7 +180,7 @@ ambient = 0.5
 | モード | 説明 | サーバー要否 |
 |--------|------|-------------|
 | `mock` | インプロセスのモックサーバー。オフラインでもそのまま遊べます | 不要 |
-| `local` | ENet UDP で `127.0.0.1` に接続 | 要（ローカル） |
+| `local` | ENet UDP で `local_host` に接続 | 要（ローカル） |
 | `remote` | ENet UDP で `remote_host` に接続 | 要（リモート） |
 
 `local` / `remote` では ENet ホストは起動時に初期化されますが、**接続はしません**。
@@ -123,10 +189,12 @@ ambient = 0.5
 参加済みプレイヤー数を数えるため、タイトル画面にいるだけのクライアントが枠を占有したり、
 マッチ開始に必要な人数に数えられたりすることはありません。参加は短いハンドシェイク
 （接続 → サーバーの `MAP_INFO` と当たり判定チェックサムを照合 → `JOIN_REQUEST` →
-サーバーからの最初のスナップショット）で、完了するまでローディング画面を表示したまま
-待ちます。そのため、ゲームプレイの最初のフレームでは必ずサーバー権威のワールド状態が
-揃っています。5 秒以内に完了しなければタイムアウトし、ハングせずに切断状態で
-制御を返します。PLAY を押し直せば再試行できます。
+サーバーからの最初のスナップショット）で、ハンドシェイクが決着するまでローディング画面を
+表示したまま待ちます。そのため、参加に成功した場合のゲームプレイ最初のフレームには
+サーバー権威のワールド状態が揃っています。5 秒以内にハンドシェイクが完了しなければ中断され、
+クライアントは切断状態のままローディング画面が解除されてゲームシーンに入ります
+（サーバーセッションはありません）。再試行するにはポーズメニューからタイトルへ戻って
+PLAY を押してください。
 
 #### `mock`: オフラインのサーバー
 
@@ -192,7 +260,8 @@ ENet 側と同じ `INetwork` インターフェースの裏にあります。32 
 | 入力 | 操作 |
 |------|------|
 | マウス左ボタン | 決定 |
-| `Esc` | ポーズ中: 再開 ／ 設定画面: 戻る |
+| `Enter` | タイトル: フォーカス中のメニュー項目を決定（未フォーカス時は PLAY） |
+| `Esc` | ポーズ中: 再開 ／ 設定画面: 戻る（タイトル / ポーズのどちらから開いた場合も） |
 
 ### レベルエディタ（`[debug].start_scene = "editor"`、Debug ビルド限定）
 
@@ -242,6 +311,10 @@ ENet 側と同じ `INetwork` インターフェースの裏にあります。32 
 
 ```
 TriggerOn.exe
+LICENSE                    # このプロジェクトのコードの MIT ライセンス
+THIRD_PARTY_NOTICES.md     # サードパーティのライセンス文と告知
+licenses/
+└── ultralight/            # Ultralight のライセンスファイル: LICENSE.txt, EULA.txt, NOTICES.md, NOTICES.txt
 bin/                       # すべての DLL（下記参照）
 ├── Ultralight.dll  UltralightCore.dll  WebCore.dll  AppCore.dll
 ├── assimp-vc143-mt.dll    # モデル・アニメーション読み込み
@@ -254,11 +327,12 @@ logs/                      # 実行時に作成
 ├── ultralight.log
 └── <timestamp>/*.log
 resource/
-├── audio/                 # モノラル 16bit 44.1kHz WAV（武器・キャラクター・UI・環境音）
+├── fallback/              # ライセンス素材がないときの代替素材（「素材」参照）
+├── game.pak               # 変換済みのライセンス素材（「素材」参照）
 ├── maps/                  # マップデータ（default.map, yard.map）
-├── model/                 # 3D モデル・アニメーション (.fbx)
+├── model/                 # このリポジトリが管理する公開モデル
 ├── shader/                # コンパイル済みシェーダー (.cso, ビルド時生成)
-├── texture/               # テクスチャ (.png, .jpg)
+├── texture/               # このリポジトリが管理する公開テクスチャ
 ├── ui/                    # HTML/CSS/JS UI（Release ビルド時に ui_src/ からミラー）
 └── ultralight/resources/  # Ultralight エンジンリソース: cacert.pem, icudt67l.dat
 ```
@@ -275,24 +349,29 @@ ui_src/
 ├── dev.html               # ブラウザ用エントリポイント（mock bridge + 開発オーバーレイ）
 ├── shared.css
 ├── router.js              # ページの表示切り替え + ライフサイクルフック
+├── flood.js               # Debug 専用のフラッド負荷 / ストレステストパネル（DOM を自前で生成）
+├── flood.css
 ├── dev/
 │   ├── README.md          # ブラウザでの UI 開発フロー
+│   ├── README_CN.md
+│   ├── README_JP.md
 │   └── mock_bridge.js     # window.game.* のモック（dev.html からのみ読み込み）
 ├── fonts/                 # Saira, Share Tech Mono
 └── pages/
     ├── title.{html,css,js}
     ├── settings.{html,css,js}
+    ├── editor.{html,css,js}   # レベルエディタのオーバーレイ（Debug ビルド）
     └── game/
         ├── hud.{html,css,js}
         ├── pause.{html,css,js}
         └── result.{html,css,js}   # 試合終了時のリザルト画面
 ```
 
-**Debug** ビルドでは `ui_src/` を直接読み込み、ファイル監視により再起動なしで編集を反映します（`.css` はその場でスタイルを再適用、`.html`/`.js` はページをリロードして現在のゲームステートに対応するページへ戻ります）。**Release** ビルドでは `resource/ui/` にミラーされたコピーを読み込みます。`dev.html` が C++ ブリッジの代わりを務めるので、UI をブラウザだけで開発することもできます（`ui_src/dev/README_JP.md` を参照）。
+**Debug** ビルドでは `ui_src/` を直接読み込み、ファイル監視により再起動なしで編集を反映します（`.css` はその場でスタイルを再適用、`.html`/`.js` はページをリロードして現在のゲームステートに対応するページへ戻ります）。**Release** ビルドでは `resource/ui/` にミラーされたコピーを読み込み、ブラウザ専用の `dev.html`・`dev/` と Debug 専用の `flood.js`・`flood.css` は含まれません。`dev.html` が C++ ブリッジの代わりを務めるので、UI をブラウザだけで開発することもできます（`ui_src/dev/README_JP.md` を参照）。
 
 ## テスト
 
-`Game/tests/` には、エンジンに依存しないロジック（マップ I/O、デカール、パーティクル、レイキャスト、リコイル計算、描画ビューとリコイルプールの同期、動的クロスヘアの隙間、音表とスナップショット差分によるイベント導出）と、接続 / 参加ハンドシェイクのスタンドアロンなテストプログラムがあります。これらは `TriggerOn.vcxproj` には**含めていません**。各ファイルが独自の `main` を持ち、VS 開発者プロンプトから `cl` で直接ビルドします。
+`Game/tests/` には、エンジンに依存しないロジックのスタンドアロンなテストプログラムがあります: マップ I/O、生成済み `yard.map` の不変条件、デカール、パーティクル、レイキャスト、リコイル計算、描画ビューとリコイルプールの同期、動的クロスヘアの隙間、音表とスナップショット差分によるイベント導出、`TRIGGERON_NO_MOUSE` の扱い、エディタのマップ往復変換・レイピッキング・入力ルーティング、素材パックリーダー（`test_asset_files.cpp`。`tools/test_asset_files.py` からビルド・実行）です。これらは `TriggerOn.vcxproj` には**含めていません**。各ファイルが独自の `main` を持ち、VS 開発者プロンプトから `cl` で直接ビルドします。
 
 ```
 cl /nologo /std:c++17 /EHsc /W4 /DPARTICLE_TEST_BUILD /I . /I Graphics Game\tests\test_particle.cpp Graphics\particle.cpp /Fe:_test_particle.exe
@@ -313,6 +392,11 @@ game_server --port=7905 --map=yard.map
 _test_session_join.exe --host <server> --port 7905
 ```
 
+素材パイプラインの Python テストは `tools/test_build_pak.py`、`tools/test_asset_files.py`、
+`tools/test_cook_audio.py`、`tools/test_cook_texture.py` です。Python 3.10 以降と Pillow で
+実行し、小さな C++ ハーネスをコンパイルするテストでは x64 開発者用コマンドプロンプトの
+`cl` も必要です。
+
 ## ディレクトリ構成
 
 ```
@@ -325,7 +409,7 @@ Network/        INetwork インターフェース、ENet クライアント、�
 UI/             Ultralight 統合: マネージャ、D3D11 合成、JS ブリッジ、入力キュー、ファイルシステム、ホットリロード
 Shaders/        HLSL ソースファイル（3D + UI 合成）
 ui_src/         HTML/CSS/JS UI 単一ページアプリ（「ゲーム内 UI」を参照）
-tools/          オフライン補助ツール: .map コンバータ、FBX アニメーション情報ダンプ、音声変換スクリプト
+tools/          取得スクリプト、素材パック / 変換ツール、テクスチャ・マップ・FBX の生成と調査ツール、コンバータ、テスト
 ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 ```
 
@@ -333,11 +417,18 @@ ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 
 このプロジェクトで使用しているサードパーティ素材・ライブラリ:
 
-- **Low Poly Shooter Pack**（Unity Asset Store）: キャラクター / 武器モデル、および `resource/audio/` 以下の音声素材
+- **Low Poly Shooter Pack**（Unity Asset Store）: キャラクター / 武器モデル、環境プロップ、音声素材（このリポジトリには含まない。「素材」参照）。`game.pak` にはコース教材として提供された空モデルと 2 枚のテクスチャも含まれ、1 枚のテクスチャは生成した代替素材に置き換えています。
 - **Saira** / **Share Tech Mono**（Google Fonts, SIL OFL 1.1）: `ui_src/fonts/` の UI 用書体
 - **miniaudio**: オーディオ再生バックエンド（パブリックドメイン / MIT-0）
 - **ENet**: 信頼性のある UDP ネットワーキング
 - **Assimp**: モデルインポート
 - **toml++**: 設定ファイルのパース
 - **Ultralight**: HTML/CSS による UI 描画
-- **DirectXTK `WICTextureLoader11`**（Microsoft, MIT）: WIC 画像を D3D11 テクスチャとして読み込み（`Graphics/`）
+- **DirectXTK**（Microsoft, MIT）: `WICTextureLoader11` による画像の D3D11 テクスチャ読み込み（`Graphics/`）と、`Core/` に DirectXTK から移植したキーボード / マウスモジュール
+- **DirectXMath**（Microsoft, MIT）: Windows SDK のヘッダーオンリー SIMD 数学ライブラリ。実行ファイルに組み込み
+
+サードパーティのライセンス文は `THIRD_PARTY_NOTICES.md` にあり、Ultralight のライセンスファイル（`LICENSE.txt`・`EULA.txt`・`NOTICES.md`、および Ultralight ライセンス 4.4 条に合わせて `NOTICES.md` をコピーした `NOTICES.txt`）は各リリースの `licenses/ultralight/` に同梱されます。
+
+## ライセンス
+
+このプロジェクト独自のコードは MIT ライセンスです（`LICENSE` を参照）。サードパーティのコンポーネントとリリースパックに含まれるライセンス素材は、それぞれ固有のライセンスの下に置かれます（`THIRD_PARTY_NOTICES.md` を参照）。

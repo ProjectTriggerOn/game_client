@@ -1,4 +1,6 @@
 #include "model_ani.h"
+#include "asset_fallback.h"
+#include "cube.h"
 #include "direct3d.h"
 #include "texture.h"
 #include "shader_3d_ani.h"
@@ -55,10 +57,30 @@ MODEL_ANI* ModelAni_Load(const char* FileName)
 	unsigned int flags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs | aiProcess_JoinIdenticalVertices | aiProcess_LimitBoneWeights | aiProcess_ConvertToLeftHanded;
 	model->AiScene = ModelAssetIo::ImportScene(FileName, flags);
 
+	// Licensed art a public clone lacks. The placeholder keeps the real clip
+	// list, so state machines timed by clip progress behave as with the model.
 	if (!model->AiScene)
 	{
-		delete model;
-		return nullptr;
+		AssetFallback_ReportMissing(FileName, ModelAssetIo::ImportError());
+		const std::vector<AssetFallbackClip>& clips = AssetFallback_GetClips(FileName);
+		const bool hasBounds = AssetFallback_GetModelBounds(FileName, &model->LocalMin, &model->LocalMax);
+		if (clips.empty() && !hasBounds)
+		{
+			delete model;
+			return nullptr;
+		}
+		for (const AssetFallbackClip& clip : clips)
+		{
+			Animation anim;
+			anim.name = clip.name;
+			anim.duration = clip.duration;
+			anim.ticksPerSecond = clip.ticksPerSecond;
+			model->Animations.push_back(anim);
+		}
+		XMStoreFloat4x4(&model->GlobalInverseTransform, XMMatrixIdentity());
+		if (g_TextureWhiteAni == -1)
+			g_TextureWhiteAni = Texture_LoadFromFile(L"resource/texture/white.png");
+		return model;
 	}
 
 	XMFLOAT4X4 rootTransform = ToXMFLOAT4X4(model->AiScene->mRootNode->mTransformation);
@@ -304,13 +326,23 @@ void ModelAni_Release(MODEL_ANI* model)
 	for (auto& pair : model->Textures) {
 		if (pair.second) pair.second->Release();
 	}
-	aiReleaseImport(model->AiScene);
+	if (model->AiScene) aiReleaseImport(model->AiScene);
 	delete model;
+}
+
+void ModelAni_DrawPlaceholder(MODEL_ANI* model, const DirectX::XMMATRIX& mtxW, const DirectX::XMFLOAT4& color)
+{
+	if (!model || model->AiScene) return;
+	const XMFLOAT3& mn = model->LocalMin;
+	const XMFLOAT3& mx = model->LocalMax;
+	const XMMATRIX box = XMMatrixScaling(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z)
+	                   * XMMatrixTranslation((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f, (mn.z + mx.z) * 0.5f);
+	Cube_Draw(g_TextureWhiteAni, box * mtxW, color);
 }
 
 void ModelAni_Draw(MODEL_ANI* model, const DirectX::XMMATRIX& mtxW, Animator* animator, bool isBlender)
 {
-	if (!model) return;
+	if (!model || !model->AiScene) return;
 	Shader_3D_Ani_Begin();
 
 	XMMATRIX mtxWorld = mtxW;
