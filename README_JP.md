@@ -378,7 +378,7 @@ cl /nologo /std:c++17 /EHsc /W4 /DPARTICLE_TEST_BUILD /I . /I Graphics Game\test
 _test_particle.exe
 ```
 
-各テストの正確なコマンドラインは、それぞれのファイル冒頭のコメントにあります。
+各テストの正確なコマンドラインは、それぞれのファイル冒頭のコメントにあります。`test_audio_catalog` は `config/audio_catalog.toml` に書かれた WAV ファイルがすべて `resource/audio/` にあることを前提とするため、ライセンス付き素材のないチェックアウトでは失敗します（[素材](#素材)を参照）。
 
 `test_session_join` はエンジン非依存ではありません。実際の `ENetClientNetwork` を
 起動中の `game_server` に対して動かし、サーバー側のテストでは検証できない部分を
