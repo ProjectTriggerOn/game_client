@@ -10,6 +10,13 @@ using namespace DirectX;
 RemotePlayer g_RemotePlayers[MAX_PLAYERS];
 bool g_RemotePlayerActive[MAX_PLAYERS] = {};
 
+namespace
+{
+    // Placeholder character colours, so the teams stay apart without the models.
+    const XMFLOAT4 kRedPlaceholderColor  = { 0.85f, 0.22f, 0.20f, 1.0f };
+    const XMFLOAT4 kBluePlaceholderColor = { 0.22f, 0.42f, 0.90f, 1.0f };
+}
+
 RemotePlayer::RemotePlayer()
     : m_RenderPosition{ 0.0f, 0.0f, 0.0f }
     , m_Velocity{ 0.0f, 0.0f, 0.0f }
@@ -64,6 +71,7 @@ void RemotePlayer::Initialize(const XMFLOAT3& position)
         ? "resource/model/m4_003.fbx"
         : "resource/model/ak_002.fbx";
     m_WeaponModel = ModelLoad(weaponPath, 1.0f);
+    if (!m_WeaponModel) m_WeaponModel = ModelCreatePlaceholder(weaponPath);
 
     const char* reticlePath = (m_TeamId == PlayerTeam::BLUE)
         ? "resource/model/m4_003_reticle.fbx"
@@ -152,6 +160,7 @@ void RemotePlayer::SetTeam(uint8_t teamId)
         ? "resource/model/m4_003.fbx"
         : "resource/model/ak_002.fbx";
     m_WeaponModel = ModelLoad(weaponPath, 1.0f);
+    if (!m_WeaponModel) m_WeaponModel = ModelCreatePlaceholder(weaponPath);
 
     const char* reticlePath = (m_TeamId == PlayerTeam::BLUE)
         ? "resource/model/m4_003_reticle.fbx"
@@ -239,6 +248,14 @@ void RemotePlayer::Draw()
         m_RenderPosition.z
     );
     XMMATRIX world = rotation * translation;
+
+    // Without the character model, a box of its size keeps the player visible.
+    if (!m_Model->AiScene)
+    {
+        ModelAni_DrawPlaceholder(m_Model, world,
+            (m_TeamId == PlayerTeam::BLUE) ? kBluePlaceholderColor : kRedPlaceholderColor);
+        return;
+    }
 
     if (m_Animator)
     {

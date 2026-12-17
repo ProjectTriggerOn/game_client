@@ -96,7 +96,7 @@ void MeshField_Initialize(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
 	g_pDevice->CreateBuffer(&bd, &sd, &g_pIndexBuffer);
 
 	g_MeshFieldTexId0 = Texture_LoadFromFile(L"resource/texture/grid.png");
-	g_MeshFieldTexId1 = Texture_LoadFromFile(L"resource/texture/stone_001.jpg");
+	g_MeshFieldTexId1 = Texture_LoadFromFile(L"resource/texture/stone_001.jpg", L"resource/fallback/stone.png");
 
 }
 

@@ -24,7 +24,4 @@ double SystemTimer_GetElapsedTime(void);
 
 bool SystemTimer_IsStoped(void);
 
-// Pin the current thread to the lowest-numbered processor the process may use.
-void LimitThreadAffinityToCurrentProc(void);
-
 #endif // SYSTEM_TIMER_H_

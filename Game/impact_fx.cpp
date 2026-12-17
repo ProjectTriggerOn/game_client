@@ -7,7 +7,6 @@
 #include "net_client_types.h"
 #include "direct3d.h"
 #include "texture.h"
-#include "debug_log.h"
 
 using namespace DirectX;
 
@@ -35,7 +34,7 @@ void ImpactFx_Initialize()
 	Decal_Initialize();
 	Particle_Initialize();
 
-	g_SparkTexId = Texture_LoadFromFile(L"resource/texture/sparks.png");
+	g_SparkTexId = Texture_LoadFromFile(L"resource/texture/sparks.png", L"resource/fallback/sparks.png");
 
 	// One reusable spark config; the cone axis is overridden per burst via
 	// Particle_EmitDirectional (hit normal), so `direction` here is unused.
@@ -116,10 +115,7 @@ void ImpactFx_SetCamera(const XMFLOAT4X4& view)
 void ImpactFx_Draw()
 {
 	Direct3D_SetDepthWriteEnable(false);
-	// TEMP DIAGNOSTIC: culling off so a wrong-winding decal quad still renders.
-	Direct3D_SetCullMode(D3D11_CULL_NONE);
 	Decal_Draw();
-	Direct3D_SetCullMode(D3D11_CULL_BACK);
 	Particle_Draw();
 	Direct3D_SetDepthWriteEnable(true);
 }

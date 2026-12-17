@@ -64,7 +64,7 @@ div to both files.**
 - **Display settings**: `getDisplayInfo` (with a fake monitor list),
   `applyDisplaySettings`, `confirmDisplaySettings`, `revertDisplaySettings`,
   including the 15-second auto-revert countdown
-- **Misc**: `getPlayerList`, `getVersion`, `log`
+- **Misc**: `getVersion`, `log`
 
 ## What it does not cover
 
@@ -72,7 +72,7 @@ div to both files.**
 |------------|-----------------------------|
 | `resume`, `openSettings`, `backToPause` | the pause menu's RESUME and SETTINGS buttons do nothing. Page JS calls them as `window.game?.resume?.()`, so there is no error |
 | `uiClick` | no UI click sound (there is no audio engine here) |
-| `setFloodDebug`, `getFloodStats` | the flood panel is static markup to style; `flood.js` checks that each bridge call exists before using it |
+| `setFloodDebug`, `getFloodStats` | `flood.js` creates the panel DOM, but its controls do nothing; every bridge call is feature-checked |
 
 Calls from C++ into JS are not mocked either. In the game, C++ calls
 `window.onHealthChanged`, `onAmmoChanged`, `onScoresChanged`, `onKillFeed`,
@@ -110,8 +110,8 @@ a game build to check. Do the final check in the game.
 ## Do not build on these
 
 - **WebGL**: Ultralight does not provide it.
-- **`requestAnimationFrame`**: the game throttles it to `Renderer::Update`; a
-  browser does not.
+- **`requestAnimationFrame`**: the game calls `Renderer::RefreshDisplay()` once
+  per frame from `UI::Render`; a browser schedules it independently.
 - **`visualViewport`**: behaves differently; avoid depending on it.
 - **Real network I/O**: `fetch` and WebSocket have no backend in the game.
 

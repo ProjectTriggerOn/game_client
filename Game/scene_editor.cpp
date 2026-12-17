@@ -248,7 +248,7 @@ void SceneEditor_Initialize()
                       0.0f,                   // yaw
                       0.6f);                  // pitch (look down ~34 deg)
 
-    g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg");
+    g_CubeTexId = Texture_LoadFromFile(L"resource/texture/stone_001.jpg", L"resource/fallback/stone.png");
 
     if (!editor::EditorMap_Load("resource/maps/default.map", g_Map))
         OutputDebugStringA("[EDITOR] WARNING: failed to load resource/maps/default.map\n");
@@ -268,7 +268,7 @@ void SceneEditor_Initialize()
 
 void SceneEditor_Finalize()
 {
-    // Pairs with Camera_Initialize so the constant buffers and debug text don't leak.
+    // Pairs with Camera_Initialize so the constant buffers don't leak.
     Camera_Finalize();
     ModelCatalog_Finalize();
 }
@@ -318,12 +318,9 @@ void SceneEditor_Update([[maybe_unused]] double elapsed_time)
         editor::PlacedBox box;
         box.pos   = { SnapTo(hit.x, 0.5f), 0.5f, SnapTo(hit.z, 0.5f) };
         box.scale = { 1, 1, 1 };
-        auto cmd = std::make_unique<editor::AddBoxCommand>(g_Map, box);
-        int idx = cmd->AddedIndex();   // -1 until Do(); read after Execute instead
-        g_Cmds.Execute(std::move(cmd));
+        g_Cmds.Execute(std::make_unique<editor::AddBoxCommand>(g_Map, box));
         g_Sel = { true, SelKind::Box, (int)g_Map.boxes.size() - 1 };
         g_Tool = Tool::Move;
-        (void)idx;
     }
     // N = drop the current catalog FBX at the cursor; auto-seed its collider.
     if (EditorInput_ViewportOwnsKeys() && KeyLogger_IsTrigger(KK_N) && ModelCatalog_Count() > 0) {

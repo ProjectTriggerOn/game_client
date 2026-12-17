@@ -21,6 +21,11 @@ remote_host = "127.0.0.1"
 window_width  = 1920
 window_height = 1080
 
+[input]
+# Mouse look. Applies live.
+sensitivity = 0.002    # radians per mouse count
+invert_y    = true     # invert vertical mouse look
+
 # mode, width, height and monitor_index change through the settings page's
 # APPLY button and revert after 15 s unless confirmed, so a black-screen mode
 # undoes itself.
@@ -44,17 +49,17 @@ monitor_index = 0
 
 # These apply immediately, with no confirm dialog.
 vsync         = true    # Present() sync interval 1 vs 0
-fov           = 90.0    # FPS camera VERTICAL field of view, in degrees
 max_fps       = 0       # 0 = uncapped; only has an effect with vsync = false
 
 [weapon]
 # Red-dot size as a multiplier on the sight's reticle quad. Applies live.
 reticle_scale = 2.5
 
-# Each run writes to "<root>/<YYYY-MM-DD_HH-MM-SS>/", one file per category
-# (jump.log, corr.log, ...). A relative root is exe-relative in Release builds.
+# When enabled, each run writes to "<root>/<YYYY-MM-DD_HH-MM-SS>/", one file per
+# category (jump.log, corr.log, ...). A relative root is exe-relative in Release
+# builds.
 [log]
-enabled = true
+enabled = false
 root    = "logs"
 
 [debug]

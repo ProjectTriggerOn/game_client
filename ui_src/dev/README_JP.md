@@ -63,7 +63,7 @@ python -m http.server 8000
 - **ディスプレイ設定**: `getDisplayInfo`（モニター一覧はダミー）、
   `applyDisplaySettings` / `confirmDisplaySettings` / `revertDisplaySettings`。
   15 秒の自動復帰カウントダウンも含みます
-- **その他**: `getPlayerList` / `getVersion` / `log`
+- **その他**: `getVersion` / `log`
 
 ## 実装していないもの
 
@@ -71,7 +71,7 @@ python -m http.server 8000
 |--------|------------------|
 | `resume` / `openSettings` / `backToPause` | ポーズ画面の RESUME・SETTINGS を押しても何も起きません。ページ側は `window.game?.resume?.()` の形で呼ぶので、エラーにはなりません |
 | `uiClick` | UI のクリック音が鳴りません（ここにはオーディオエンジンがありません） |
-| `setFloodDebug` / `getFloodStats` | フラッドパネルは見た目を調整するための静的なマークアップです。`flood.js` はブリッジ関数の有無を確認してから呼び出します |
+| `setFloodDebug` / `getFloodStats` | パネルの DOM は `flood.js` が生成しますが、操作しても何も起きません。ブリッジ関数の有無は毎回確認します |
 
 C++ から JS への呼び出しもモックされていません。ゲーム内では試合の進行に合わせて C++ が
 `window.onHealthChanged` / `onAmmoChanged` / `onScoresChanged` / `onKillFeed` /
@@ -109,8 +109,8 @@ onMatchPhaseChanged(1, 4.2)      // COUNTDOWN 残り 4.2 秒
 ## これらに依存しないこと
 
 - **WebGL**: Ultralight は提供していません。
-- **`requestAnimationFrame`**: ゲーム内では `Renderer::Update` に合わせて間引かれます。
-  ブラウザにはその制限がありません。
+- **`requestAnimationFrame`**: ゲーム内では `UI::Render` から毎フレーム
+  `Renderer::RefreshDisplay()` が呼ばれます。ブラウザは独立してスケジュールします。
 - **`visualViewport`**: 挙動が異なるため、依存しないでください。
 - **実際の通信**: ゲーム内の `fetch` / WebSocket には応答するバックエンドがありません。
 

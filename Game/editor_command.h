@@ -49,7 +49,6 @@ public:
     void Do() override;   // Collider: before/after are the min corner; max follows via m_Size (absolute + idempotent)
     void Undo() override;
 private:
-    void Apply(const DirectX::XMFLOAT3& posOrDelta, const DirectX::XMFLOAT3& other, bool useAfter);
     EditorMap& m_Map; ElemKind m_Kind; int m_Index;
     DirectX::XMFLOAT3 m_Before, m_After;
     DirectX::XMFLOAT3 m_Size {};   // Collider only: max-min captured at construction, held invariant across move
@@ -83,19 +82,16 @@ class AddBoxCommand : public EditorCommand {
 public:
     AddBoxCommand(EditorMap& map, const PlacedBox& box);
     void Do() override; void Undo() override;
-    int AddedIndex() const { return m_Index; }
 private:
-    EditorMap& m_Map; PlacedBox m_Box; int m_Index = -1;
+    EditorMap& m_Map; PlacedBox m_Box;
 };
 
 class AddModelCommand : public EditorCommand {
 public:
     AddModelCommand(EditorMap& map, const PlacedModel& model, const EditorCollider& collider);
     void Do() override; void Undo() override;
-    int AddedModelIndex() const { return m_ModelIndex; }
 private:
     EditorMap& m_Map; PlacedModel m_Model; EditorCollider m_Col;
-    int m_ModelIndex = -1; int m_ColIndex = -1;
 };
 
 } // namespace editor

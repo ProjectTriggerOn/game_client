@@ -1,5 +1,6 @@
-/* Flood debug panel (Debug builds only), toggled by F8 via window.FloodPanel.
-   Not a .page, so the router never touches it. */
+/* Load/stress test panel (Debug builds only), toggled by F8 via window.FloodPanel.
+   flood.js creates the panel and this stylesheet link itself; the panel is not
+   a .page, so the router never touches it. */
 #flood-panel {
     position: fixed;
     top: 12px;

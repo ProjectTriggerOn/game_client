@@ -60,6 +60,10 @@ Pool           g_Pools[(size_t)SoundId::Count];
 bool           g_EngineInited = false;
 uint64_t       g_PlayCounter  = 0;
 
+// A sound whose files are all missing was logged when the catalog loaded;
+// logging it again on every play would flood audio.log.
+bool           g_ReportedInvalid[(size_t)SoundId::Count]{};
+
 std::mt19937 g_Rng{ 0xA0D10 };
 
 // Files registered by PreloadCatalog(), so Finalize() unregisters exactly those.
@@ -367,7 +371,10 @@ void PlayOneShot(SoundId id, const DirectX::XMFLOAT3* world, float gainScale)
     if (!g_EngineInited || (size_t)id >= (size_t)SoundId::Count) return;
     const SoundDef& def = AudioCatalog_Get(id);
     if (!def.IsValid()) {
-        DebugLog_Printf("audio", "play dropped: '%s' - no valid catalog entry", AudioCatalog_KeyOf(id));
+        if (!g_ReportedInvalid[(size_t)id]) {
+            g_ReportedInvalid[(size_t)id] = true;
+            DebugLog_Printf("audio", "play dropped: '%s' - no valid catalog entry", AudioCatalog_KeyOf(id));
+        }
         return;
     }
 
@@ -393,7 +400,10 @@ uint32_t PlayLoop(SoundId id, const DirectX::XMFLOAT3* world)
     if (!g_EngineInited || (size_t)id >= (size_t)SoundId::Count) return 0;
     const SoundDef& def = AudioCatalog_Get(id);
     if (!def.IsValid()) {
-        DebugLog_Printf("audio", "play dropped: '%s' - no valid catalog entry", AudioCatalog_KeyOf(id));
+        if (!g_ReportedInvalid[(size_t)id]) {
+            g_ReportedInvalid[(size_t)id] = true;
+            DebugLog_Printf("audio", "play dropped: '%s' - no valid catalog entry", AudioCatalog_KeyOf(id));
+        }
         return 0;
     }
 

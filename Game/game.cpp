@@ -30,7 +30,6 @@
 #include "texture.h"
 #include "fade.h"
 #include "font.h"
-#include "ui_widget.h"
 #include "ui_manager.h"
 #include "mouse.h"
 #include "audio.h"
@@ -184,7 +183,6 @@ void Game_Initialize()
 
 	g_OverlayTexId   = Texture_LoadFromFile(L"resource/texture/white.png");
 	Font_Initialize();
-	Widget_Initialize();
 	Map_Initialize();
 
 	SkyDome_Initialize(Map_GetSkyAsset());
@@ -239,10 +237,11 @@ bool Game_IsGameplayActive()
 
 void Game_Update(double elapsed_time)
 {
-	// ESC: the single owner of the pause/settings toggle (UI menus never bind
-	// it). State flips only; cursor, UI input level and page derive from GameState.
-	// Ignored during a scene transition, where a flip would re-enable local
-	// prediction behind the loading curtain.
+	// In the game scene ESC is handled only here; settings opened from the title
+	// menu handles its own Esc in JS. State flips only; cursor mode, UI input
+	// level and the active page all derive from GameState.
+	// Ignored during a masked scene transition: a PAUSE<->PLAY flip there would
+	// re-enable local prediction behind the loading curtain.
 	if (!SceneTransition_IsActive() && KeyLogger_IsTrigger(KK_ESCAPE))
 	{
 		switch (g_GameState)
@@ -560,7 +559,6 @@ void Game_Draw()
 			}
 		}
 
-		// Draw all world AABB colliders
 		for (const sim::Collider& collider : Map_GetColliders())
 		{
 			XMFLOAT4 color = collider.isGround
@@ -711,9 +709,8 @@ void Game_Finalize()
 	ModelAni_Release(g_pModel0);
 	Map_Finalize();
 	Font_Finalize();
-	Widget_Finalize();
-	// Clear a death/respawn fade (possibly started after SceneTransition_To's
-	// reset) so the tint can't persist onto the next scene.
+	// Clear any death/respawn fade so a full-screen tint can't persist onto the
+	// next scene (e.g. quitting to title while dead).
 	Fade_Reset();
 	Fade_Finalize();
 }

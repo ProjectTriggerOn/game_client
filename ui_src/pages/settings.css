@@ -153,3 +153,9 @@
   padding:0 8%;border-top:1px solid var(--ui-divider);
   font-family:var(--ui-font);font-size:13px;letter-spacing:2px;color:var(--ui-text-dim);
 }
+
+#page-settings .settings-credits{
+  position:absolute;right:8%;bottom:50px;text-align:right;
+  font-family:var(--ui-mono);font-size:11px;line-height:1.5;
+  letter-spacing:.5px;color:var(--ui-text-dim);opacity:.75;
+}

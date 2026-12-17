@@ -66,6 +66,8 @@ struct Animation
 	std::vector<AnimationChannel> channels;
 };
 
+// AiScene is null for a placeholder (see ModelAni_Load): no meshes or bones,
+// only the clip list and the bounds.
 struct MODEL_ANI
 {
 	const aiScene* AiScene = nullptr;
@@ -87,8 +89,17 @@ struct MODEL_ANI
 	std::vector<Animation> Animations;
 	
 	DirectX::XMFLOAT4X4 GlobalInverseTransform;
+
+	// Placeholder only: bounds in the frame ModelAni_Draw's mtxW receives.
+	DirectX::XMFLOAT3 LocalMin{};
+	DirectX::XMFLOAT3 LocalMax{};
 };
 
+// A file that fails to load returns a placeholder built from
+// resource/fallback/model_bounds.txt, or nullptr if the table has no entry.
 MODEL_ANI* ModelAni_Load(const char* FileName);
 void ModelAni_Release(MODEL_ANI* model);
+// Draws nothing for a placeholder.
 void ModelAni_Draw(MODEL_ANI* model, const DirectX::XMMATRIX& mtxW, Animator* animator, bool isBlender);
+// Draws a placeholder as a box of its bounds.
+void ModelAni_DrawPlaceholder(MODEL_ANI* model, const DirectX::XMMATRIX& mtxW, const DirectX::XMFLOAT4& color);

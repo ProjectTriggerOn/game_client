@@ -117,7 +117,7 @@ int main() {
         std::remove(re);
         CHECK(ident, "default.map re-save byte-identical");
     } else {
-        std::printf("WARN: resource/maps/default.map not found — run from game_client/ to exercise it\n");
+        std::printf("WARN: resource/maps/default.map not found; run from game_client/ to exercise it\n");
     }
 
     if (g_fail == 0) { std::printf("test_editor_map: ALL PASSED\n"); return 0; }

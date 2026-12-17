@@ -12,12 +12,9 @@
 #include "shader_3d.h"
 #include "grid.h"
 #include "sprite_anime.h"
-#include "debug_text.h"
 #include "texture.h"
 #include <thread>
 #include "system_timer.h"
-#include <sstream>
-#include "polygon.h"
 #include "DirectXMath.h"
 #include "key_logger.h"
 #include "mouse.h"
@@ -51,7 +48,6 @@
 #include "debug_log.h"
 #include "asset_files.h"
 #include "asset_version.h"
-#include "game.h"
 #include "map.h"
 #include "mouse_policy.h"
 #include "ui_policy.h"
@@ -70,8 +66,8 @@ static double g_TargetFrameTime = 0.0;
 
 INetwork* g_pNetwork = nullptr;
 #if defined(_DEBUG)
-ENetClientNetwork* g_pFloodNet = nullptr;   // flood debug target (used by ui_bridge.cpp)
-bool g_FloodPanelOpen = false;              // F8-toggled flood panel (used by ui_policy.cpp)
+ENetClientNetwork* g_pFloodNet = nullptr;   // load/stress test target (used by ui_bridge.cpp)
+bool g_FloodPanelOpen = false;              // F8-toggled load/stress test panel (used by ui_policy.cpp)
 #endif
 
 // "mock", "local", or "remote" (config.toml)
@@ -168,8 +164,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	Sampler_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
 	Texture_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
-
-	Polygon_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
 	Sprite_Initialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
@@ -288,18 +282,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 	Collision_DebugInitialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
-#if defined(_DEBUG) || defined(DEBUG)
-
-	hal::DebugText dt(Direct3D_GetDevice(), Direct3D_GetDeviceContext(),
-		L"resource/texture/consolab_ascii_512.png",
-		Direct3D_GetBackBufferWidth(), Direct3D_GetBackBufferHeight(),
-		0.0f, 900.0f,
-		0, 0,
-		0.0f, 16.0f
-	);
-
-#endif // _DEBUG || DEBUG
-
 	ShowWindow(hWnd, nCmdShow);
 
 	UpdateWindow(hWnd);
@@ -349,7 +331,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			// polls always to keep the connection alive.
 			const bool inGameScene = (Scene_GetCurrent() == SCENE_GAME);
 #if defined(_DEBUG)
-			// F8: flood debug panel (Modal while open; the flood runs regardless).
+			// The panel is modal while open; the load/stress test runs in the background.
 			if (inGameScene && KeyLogger_IsTrigger(KK_F8))
 			{
 				g_FloodPanelOpen = !g_FloodPanelOpen;
@@ -414,15 +396,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			// Above the UI, but not during a scene transition: the curtain owns it.
 			if (!SceneTransition_IsActive())
 				Fade_Draw();
-
-
-
-
-
-#if defined(_DEBUG) || defined(DEBUG)
-
-
-#endif // _DEBUG || DEBUG
 
 			Direct3D_Present();
 
@@ -498,8 +471,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 	Grid_Finalize();
 
 	Shader_3D_Ani_Finalize();
-
-	Polygon_Finalize();
 
 	Direct3D_Finalize();
 

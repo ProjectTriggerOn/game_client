@@ -9,8 +9,9 @@
 #
 # The default SRC is the author's local checkout of the pack, which is NOT in
 # this repository (it is a licensed Unity Asset Store download).  Override it
-# with AUDIO_SRC on any other machine.  The generated WAVs are committed, so
-# this script only needs to run when the sound set itself changes.
+# with AUDIO_SRC on any other machine.  The generated WAVs are not committed
+# here; they live in the private game_assets repository under resource/audio/,
+# so this script only needs to run when the sound set itself changes.
 set -euo pipefail
 
 SRC="${AUDIO_SRC:-../Low Poly Shooter Pack/Audio}"
