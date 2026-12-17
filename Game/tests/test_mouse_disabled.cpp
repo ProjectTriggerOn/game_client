@@ -338,6 +338,9 @@ static DWORD WINAPI StubGetEnvironmentVariableA(LPCSTR name, LPSTR buffer, DWORD
 
 #include "../../Core/mouse.cpp"
 
+// Capture mode is inactive in this test; mouse.cpp calls this to bypass input.
+bool FrameCapture_IsActive() { return false; }
+
 static const HWND FAKE_HWND = (HWND)(uintptr_t)0x1234;
 
 static void ResetStubs(void)
