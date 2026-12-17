@@ -27,12 +27,13 @@ jobs:
           fetch-depth: 0
 
       # The licensed models, textures and audio live in a private repository.
-      # Full history, because assets.lock may name any of its commits.
+      # Full history, because assets.lock may name any of its commits. A
+      # read-only deploy key on that repository grants access.
       - name: Checkout licensed assets
         uses: actions/checkout@v4
         with:
           repository: ProjectTriggerOn/game_assets
-          token: ${{ secrets.ASSETS_TOKEN }}
+          ssh-key: ${{ secrets.ASSETS_DEPLOY_KEY }}
           path: _assets
           fetch-depth: 0
 

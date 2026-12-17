@@ -74,7 +74,7 @@ With access to the private `game_assets` repository, clone it next to this one a
 pwsh ..\game_assets\link.ps1
 ```
 
-`assets.lock` names the `game_assets` commit each client commit was built against, so run the script again after switching commits. This places the loose original files in `resource\` for development and cooking. The release workflow builds the cooked pack from the same repository using the `ASSETS_TOKEN` secret.
+`assets.lock` names the `game_assets` commit each client commit was built against, so run the script again after switching commits. This places the loose original files in `resource\` for development and cooking. The release workflow builds the cooked pack from the same repository using a read-only deploy key stored as the `ASSETS_DEPLOY_KEY` secret.
 
 Some licensed files must not be published in their original form. `tools/pak_override.txt` maps repo-relative asset paths to replacement files tracked in this repository, one `<asset path> = <replacement file>` per line (`#` comments allowed). `build_pak.py` reads it by default (`--override-file` overrides it) and stores each replacement, cooked like a real asset, under the asset path in every manifest that has it. `test_asset_files.py --verify` checks that the entry equals the cooked replacement and that the original blob is not in the pack. Currently the generated neutral-grid `resource/fallback/cube_tex.png` replaces `resource/texture/cube_tex.png`.
 
