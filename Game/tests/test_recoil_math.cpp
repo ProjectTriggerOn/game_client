@@ -162,7 +162,7 @@ int main()
             t += 0.1;
         }
         CHECK(Near(rs.punchPitch, expectRad, 1e-4f),
-              "firing suspends decay — full 5-shot punch accumulates");
+              "firing suspends decay; full 5-shot punch accumulates");
     }
 
     // 12. After release nothing decays while nowSec is inside the 0.25s

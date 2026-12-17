@@ -207,5 +207,5 @@
         buildOverlay();
     }
 
-    console.log('[mock_bridge] loaded — game.* stubbed, F1/F2 bound, overlay attached.');
+    console.log('[mock_bridge] loaded: game.* stubbed, F1/F2 bound, overlay attached.');
 })();

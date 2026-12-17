@@ -97,7 +97,7 @@ static void UITap_ProcessMessage(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
 // Registered with the W API: UI text input needs UTF-16 WM_CHAR, and an ANSI
 // window turns non-ASCII into '?'. It must pair with DefWindowProcW.
 static constexpr wchar_t WINDOW_CLASS[] = L"GameWindow";
-static constexpr wchar_t TITLE[] = L"Trigger On";
+static constexpr wchar_t TITLE[] = L"TriggerOn";
 
 HWND GameWindow_Generate(HINSTANCE hInstance)
 {
