@@ -7,7 +7,7 @@ This file lists third-party software, fonts, data bundles, and asset packs inclu
 ## 1. Ultralight SDK
 
 - **Location in repository:** Not in this repository; `tools/fetch_ultralight.ps1` fetches the SDK into `ThirdParty/ultralight/` (`bin/`, `include/`, `lib/`, `resources/`, `license/`) for local builds
-- **Shipped release files:** `bin/Ultralight.dll`, `bin/UltralightCore.dll`, `bin/WebCore.dll`, `bin/AppCore.dll`, `resource/ultralight/resources/icudt67l.dat`, `resource/ultralight/resources/cacert.pem`, `licenses/ultralight/LICENSE.txt`, `licenses/ultralight/EULA.txt`, `licenses/ultralight/NOTICES.md`
+- **Shipped release files:** `bin/Ultralight.dll`, `bin/UltralightCore.dll`, `bin/WebCore.dll`, `bin/AppCore.dll`, `resource/ultralight/resources/icudt67l.dat`, `resource/ultralight/resources/cacert.pem`, `licenses/ultralight/LICENSE.txt`, `licenses/ultralight/EULA.txt`, `licenses/ultralight/NOTICES.md`, `licenses/ultralight/NOTICES.txt` (a copy of `NOTICES.md`)
 - **Version:** `1.4.0` (Free Edition, SDK build `1.4.0.1b4b800`, WebKit `615.1.18.100.1`)
 - **Upstream URL:** <https://ultralig.ht/>
 - **LGPL source repositories (WebCore, AppCore):** <https://github.com/ultralight-ux/WebCore> and <https://github.com/ultralight-ux/AppCore>
@@ -973,7 +973,7 @@ the following restrictions:
 
 ## 2. ICU Data (`icudt67l.dat`)
 
-- **Location in repository:** `ThirdParty/ultralight/resources/icudt67l.dat`
+- **Location in repository:** Not in this repository; downloaded with the Ultralight SDK by `tools/fetch_ultralight.ps1` into `ThirdParty/ultralight/resources/icudt67l.dat` (not tracked)
 - **Shipped release file:** `resource/ultralight/resources/icudt67l.dat`
 - **Version:** `67`
 - **Upstream URL:** <https://icu.unicode.org/> (<https://www.unicode.org/copyright.html>)
@@ -1020,7 +1020,7 @@ written authorization of the copyright holder.
 
 ## 3. Mozilla CA Root Certificate Bundle (`cacert.pem`)
 
-- **Location in repository:** `ThirdParty/ultralight/resources/cacert.pem`
+- **Location in repository:** Not in this repository; downloaded with the Ultralight SDK by `tools/fetch_ultralight.ps1` into `ThirdParty/ultralight/resources/cacert.pem` (not tracked)
 - **Shipped release file:** `resource/ultralight/resources/cacert.pem`
 - **Version:** Extracted from Mozilla `certdata.txt` as of `Tue May 30 03:12:04 2023 GMT` using curl `mk-ca-bundle.pl` `1.29` (SHA256 `c47475103fb05bb562bbadff0d1e72346b03236154e1448a6ca191b740f83507`)
 - **Upstream URLs:** <https://curl.se/docs/caextract.html> and <https://hg.mozilla.org/releases/mozilla-release/raw-file/default/security/nss/lib/ckfw/builtins/certdata.txt>
@@ -1417,7 +1417,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 ```text
 Open Asset Import Library (assimp)
 
-Copyright (c) 2006-2021, assimp team
+Copyright (c) 2006-2022, assimp team
 All rights reserved.
 
 Redistribution and use of this software in source and binary forms,
@@ -1848,9 +1848,9 @@ SOFTWARE.
 
 ---
 
-## 8. DirectXTK `WICTextureLoader11`
+## 8. DirectXTK `WICTextureLoader11`, Keyboard and Mouse
 
-- **Location in repository:** `Graphics/WICTextureLoader11.h`, `Graphics/WICTextureLoader11.cpp` (modified locally to integrate `AssetFiles` and `CookedTexture`)
+- **Location in repository:** `Graphics/WICTextureLoader11.h`, `Graphics/WICTextureLoader11.cpp` (modified locally to integrate `AssetFiles` and `CookedTexture`), and `Core/keyboard.h`, `Core/keyboard.cpp`, `Core/mouse.h`, `Core/mouse.cpp` (Adapted from DirectXTK and reshaped into a C-style API)
 - **Version:** Not determinable from source
 - **Upstream URL:** <https://github.com/microsoft/DirectXTK>
 - **License:** MIT License
@@ -2112,10 +2112,44 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ---
 
-## 12. Low Poly Shooter Pack (Runtime Assets in `game.pak` Only)
+## 12. DirectXMath
+
+- **Location in repository:** Not in this repository; header-only `<DirectXMath.h>` from the Windows SDK, compiled into `TriggerOn.exe`
+- **Shipped release files:** None separate (compiled into `TriggerOn.exe`)
+- **Upstream URL:** <https://github.com/microsoft/DirectXMath>
+- **License:** MIT License
+- **Copyright:** `Copyright (c) Microsoft Corporation.`
+
+```text
+MIT License
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+## 13. Low Poly Shooter Pack (Runtime Assets in `game.pak` Only)
 
 - **Location in repository:** Not present in this repository (excluded and stored separately in private `game_assets`; cooked into `resource/game.pak` for release builds and shipped only inside the `TriggerOn-<tag>.zip` release asset, not as a standalone download)
 - **Vendor:** Infima Games
 - **Storefront URL:** <https://assetstore.unity.com/packages/templates/systems/low-poly-shooter-pack-v4-3-54947> (also published as v6.0 on Fab at <https://www.fab.com/listings/90ba076a-dc9a-4782-9ac8-dc2ed4f06405>)
 - **License:** Standard Unity Asset Store EULA (<https://unity.com/legal/as-terms>, Appendix 1)
-- **Notice:** Character, weapon, prop, and audio assets cooked into `resource/game.pak` originate from Infima Games' Low Poly Shooter Pack and remain the intellectual property of Infima Games. They are licensed solely as embedded components of TriggerOn, ship only inside the release zip, and may not be extracted, copied, redistributed standalone, resold, or used for AI/ML model training.
+- **Notice:** Character, weapon, prop and audio assets from Infima Games' Low Poly Shooter Pack are cooked into `resource/game.pak` and remain the intellectual property of Infima Games. They are licensed solely as embedded components of TriggerOn, ship only inside the release zip, and may not be extracted, copied, redistributed standalone, resold, or used for AI/ML model training. The pack also contains `resource/model/sky.fbx` and the textures `resource/texture/Grass.png` and `resource/texture/stone_001.jpg`, which were supplied as course material and are not part of the Low Poly Shooter Pack. `resource/texture/cube_tex.png` is replaced in the pack by the generated stand-in `resource/fallback/cube_tex.png` (see `tools/pak_override.txt`).

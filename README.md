@@ -398,13 +398,14 @@ ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 
 Third-party assets and libraries used in this project:
 
-- **Low Poly Shooter Pack** (Unity Asset Store): character/weapon models, environment props and the audio set (kept out of this repository, see Assets)
+- **Low Poly Shooter Pack** (Unity Asset Store): character/weapon models, environment props and the audio set (kept out of this repository, see Assets). The pak also holds a sky model and two textures supplied as course material, and one texture is replaced by a generated stand-in.
 - **Saira** / **Share Tech Mono** (Google Fonts, SIL OFL 1.1): UI typefaces under `ui_src/fonts/`
 - **miniaudio**: audio playback backend (public domain / MIT-0)
 - **ENet**: reliable UDP networking
 - **Assimp**: model import
 - **toml++**: configuration parsing
 - **Ultralight**: HTML/CSS UI rendering
-- **DirectXTK `WICTextureLoader11`** (Microsoft, MIT): WIC image loading into D3D11 textures (`Graphics/`)
+- **DirectXTK** (Microsoft, MIT): `WICTextureLoader11` image loading into D3D11 textures (`Graphics/`) and the keyboard/mouse modules adapted in `Core/`
+- **DirectXMath** (Microsoft, MIT): header-only SIMD math from the Windows SDK, compiled into the executable
 
 Third-party licence texts are in `THIRD_PARTY_NOTICES.md`; the Ultralight licence files (`LICENSE.txt`, `EULA.txt`, `NOTICES.md`) ship in `licenses/ultralight/` of each release.

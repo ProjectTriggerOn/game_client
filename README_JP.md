@@ -393,13 +393,14 @@ ThirdParty/     ENet, ASSIMP, miniaudio, toml++, Ultralight
 
 このプロジェクトで使用しているサードパーティ素材・ライブラリ:
 
-- **Low Poly Shooter Pack**（Unity Asset Store）: キャラクター / 武器モデル、環境プロップ、音声素材（このリポジトリには含まない。「素材」参照）
+- **Low Poly Shooter Pack**（Unity Asset Store）: キャラクター / 武器モデル、環境プロップ、音声素材（このリポジトリには含まない。「素材」参照）。`game.pak` にはコース教材として提供された空モデルと 2 枚のテクスチャも含まれ、1 枚のテクスチャは生成した代替素材に置き換えています。
 - **Saira** / **Share Tech Mono**（Google Fonts, SIL OFL 1.1）: `ui_src/fonts/` の UI 用書体
 - **miniaudio**: オーディオ再生バックエンド（パブリックドメイン / MIT-0）
 - **ENet**: 信頼性のある UDP ネットワーキング
 - **Assimp**: モデルインポート
 - **toml++**: 設定ファイルのパース
 - **Ultralight**: HTML/CSS による UI 描画
-- **DirectXTK `WICTextureLoader11`**（Microsoft, MIT）: WIC 画像を D3D11 テクスチャとして読み込み（`Graphics/`）
+- **DirectXTK**（Microsoft, MIT）: `WICTextureLoader11` による画像の D3D11 テクスチャ読み込み（`Graphics/`）と、`Core/` に適応したキーボード / マウスモジュール
+- **DirectXMath**（Microsoft, MIT）: Windows SDK のヘッダーオンリー SIMD 数学ライブラリ。実行ファイルに組み込み
 
 サードパーティのライセンス文は `THIRD_PARTY_NOTICES.md` にあり、Ultralight のライセンスファイル（`LICENSE.txt`・`EULA.txt`・`NOTICES.md`）は各リリースの `licenses/ultralight/` に同梱されます。
