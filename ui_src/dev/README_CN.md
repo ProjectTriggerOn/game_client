@@ -100,7 +100,7 @@ onMatchPhaseChanged(1, 4.2)      // COUNTDOWN，剩 4.2 秒
 ## 不要依赖这些
 
 - **WebGL**：Ultralight 没有提供。
-- **`requestAnimationFrame`**：游戏里会被 `Renderer::Update` 节流，浏览器没有这个限制。
+- **`requestAnimationFrame`**：游戏里由 `UI::Render` 每帧调用一次 `Renderer::RefreshDisplay()`，浏览器则独立调度。
 - **`visualViewport`**：行为不同，不要依赖。
 - **真实网络 I/O**：游戏里的 `fetch` / WebSocket 没有后端可以应答。
 

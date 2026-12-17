@@ -110,8 +110,8 @@ a game build to check. Do the final check in the game.
 ## Do not build on these
 
 - **WebGL**: Ultralight does not provide it.
-- **`requestAnimationFrame`**: the game throttles it to `Renderer::Update`; a
-  browser does not.
+- **`requestAnimationFrame`**: the game calls `Renderer::RefreshDisplay()` once
+  per frame from `UI::Render`; a browser schedules it independently.
 - **`visualViewport`**: behaves differently; avoid depending on it.
 - **Real network I/O**: `fetch` and WebSocket have no backend in the game.
 

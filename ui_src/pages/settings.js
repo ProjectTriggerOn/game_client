@@ -274,6 +274,18 @@
     document.addEventListener('scroll', closeDropdowns, true);   // capture: catches the form's scroll
     window.addEventListener('resize', closeDropdowns);
 
+    // Ultralight reports Escape as key "Unidentified" with keyCode 27, so both
+    // are accepted. Esc backs out only when settings was opened from the title
+    // (nav stack non-empty). In the game scene C++ owns Esc and flips SETTING to
+    // PAUSE; touching GameState here too would flip it a second time in the same frame.
+    document.addEventListener('keydown', (e) => {
+        if (window.Router?.current !== 'settings') return;
+        if (e.key !== 'Escape' && e.keyCode !== 27) return;
+        if (!window.Router.stack.length) return;
+        e.preventDefault();
+        window.Router.back();
+    });
+
     function onEnter() {
         console.log('[PageSettings] enter');
         document.querySelectorAll('#page-settings .set-select').forEach(enhanceSelect);

@@ -217,8 +217,9 @@ bool Game_IsMatchFrozen()
 
 void Game_Update(double elapsed_time)
 {
-	// ESC is handled only here (the UI menus never bind it). State flips only;
-	// cursor mode, UI input level and the active page all derive from GameState.
+	// In the game scene ESC is handled only here; settings opened from the title
+	// menu handles its own Esc in JS. State flips only; cursor mode, UI input
+	// level and the active page all derive from GameState.
 	// Ignored during a masked scene transition: a PAUSE<->PLAY flip there would
 	// re-enable local prediction behind the loading curtain.
 	if (!SceneTransition_IsActive() && KeyLogger_IsTrigger(KK_ESCAPE))

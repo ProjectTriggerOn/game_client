@@ -109,8 +109,8 @@ onMatchPhaseChanged(1, 4.2)      // COUNTDOWN 残り 4.2 秒
 ## これらに依存しないこと
 
 - **WebGL**: Ultralight は提供していません。
-- **`requestAnimationFrame`**: ゲーム内では `Renderer::Update` に合わせて間引かれます。
-  ブラウザにはその制限がありません。
+- **`requestAnimationFrame`**: ゲーム内では `UI::Render` から毎フレーム
+  `Renderer::RefreshDisplay()` が呼ばれます。ブラウザは独立してスケジュールします。
 - **`visualViewport`**: 挙動が異なるため、依存しないでください。
 - **実際の通信**: ゲーム内の `fetch` / WebSocket には応答するバックエンドがありません。
 
