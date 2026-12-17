@@ -144,6 +144,9 @@ monitor_index = 0            # DXGI output index (0 = primary)
 vsync         = true
 max_fps       = 0            # frame cap; 0 = uncapped
 
+[graphics]
+exposure_bias = 0.0          # EV; 0 = calibrated default, +1 doubles exposure
+
 [weapon]
 reticle_scale = 2.5          # red-dot size multiplier on the authored quad (live)
 
@@ -172,6 +175,22 @@ ui      = 0.8
 music   = 0.6
 ambient = 0.5
 ```
+
+`graphics.exposure_bias` is an exposure offset in EV applied before ACES tone
+mapping in the tone-map pass. The code accepts any float value (it is not
+clamped) and defaults to `0.0`, where the calibrated base exposure of 3.2
+matches the pre-HDR build. Each +1 EV doubles the exposure and -1 EV halves it
+(`exposure = 3.2 * 2^bias`); positive values brighten, negative values darken.
+It is read at startup from `config.toml` / `user_settings.toml`, has no setting
+in the settings UI, and is ignored under `--tonemap passthrough`.
+
+Camera FOV is fixed and has no configuration key. The first-person camera uses
+a 45° vertical FOV (`XM_PIDIV4` radians), applied to the projection matrix in
+`Game/player_cam_fps.cpp`; `display.fov` is disabled because the first-person
+viewmodel has no FOV compensation. The debug orbit camera
+(`Game/player_cam_tps.cpp`) uses 1.0 radian vertical and the level editor camera
+(`Game/editor_camera.cpp`) uses 60° vertical. Horizontal FOV follows the window
+aspect ratio.
 
 ### Network Modes
 
@@ -333,12 +352,17 @@ player input, so keys, mouse buttons, wheel, relative deltas and mouse movement
 cannot change the scene or add a hover state between runs, and the title page's
 version stamp is fixed to `capture`. Window lifecycle and resize messages still
 work, the mock simulation keeps running, and the cursor is never locked or
-hidden. Quoted paths work. A bad argument, a failed PNG write, an incomplete
-D3D log (unopenable/locked file, discarded messages, read/write errors) or a
-run interrupted before both files were written reports to stderr and exits
-non-zero instead of showing a MessageBox; missing folders are created
-automatically. **F11** at any time saves `captures/f11_<yyyymmdd_hhmmss>.png`
-(with a `_1`, `_2`, ... suffix if that name already exists).
+hidden. Quoted paths work and missing parent folders are created automatically.
+A malformed command line is fatal: if it included `--capture` it reports to
+stderr and exits 1 without a dialog; otherwise it shows an error MessageBox and
+exits 1. In capture mode a failed PNG write, an incomplete D3D log
+(unopenable/locked file, messages hidden by the retrieval filter or discarded
+by the queue limit, read/write/close errors), a failed `--resize-at`, or a run
+interrupted before both files were written reports to stderr and exits non-zero
+without a MessageBox. Outside capture mode, **F11** saves
+`captures/f11_<yyyymmdd_hhmmss>.png` (with a `_1`, `_2`, ... suffix if that name
+already exists); an F11 save failure is reported to stderr and debug output but
+does not stop the game.
 
 Compare captures with the bundled Python tool (Pillow + NumPy):
 
@@ -354,7 +378,7 @@ python tools/compare_captures.py spread game_1.png game_2.png game_3.png \
 ratios) plus the largest single-channel difference; every `--expect-*`
 condition must hold or it exits 1. `spread` prints the same-scene run-to-run
 p50 spread, which is the noise floor any gameplay threshold has to clear.
-Regions are 0–1 fractions of the image.
+Regions are 0 to 1 fractions of the image.
 
 ## Runtime Files
 
@@ -422,14 +446,45 @@ On **Debug** builds the UI is read straight from `ui_src/`, and a file watcher h
 
 ## Tests
 
-`Game/tests/` holds standalone test programs for the engine-independent logic: map I/O, the generated `yard.map` invariants, decals, particles, raycasting, recoil math, the rendered-view/recoil-pool sync contract, the dynamic crosshair gap, the audio catalog / snapshot-diff event derivation, `TRIGGERON_NO_MOUSE` handling, the editor's map round-trip, ray picking and input routing, and the asset-pack reader (`test_asset_files.cpp`, built and run by `tools/test_asset_files.py`). They are **not** part of `TriggerOn.vcxproj`. Each defines its own `main` and compiles directly with `cl` from a VS developer prompt, e.g.
+`Game/tests/` holds standalone test programs for the engine-independent logic.
+They are **not** part of `TriggerOn.vcxproj`; each defines its own `main` and
+compiles directly with `cl` from a VS developer prompt (or through
+`tools\cl_test.cmd`, which locates Visual Studio, enters the x64 developer
+environment and forwards its arguments to `cl`). The tests are:
+
+| Test | Covers |
+|------|--------|
+| `test_audio_catalog.cpp` | audio catalog tables and ids |
+| `test_audio_events.cpp` | snapshot-diff audio event derivation |
+| `test_color_math.cpp` | sRGB / ACES constants shared by C++ and HLSL |
+| `test_crosshair_gap.cpp` | dynamic crosshair inner gap |
+| `test_decal.cpp` | decal ring buffer and transforms |
+| `test_editor_input.cpp` | editor input routing and dock hit tests |
+| `test_editor_map.cpp` | editor map round-trip |
+| `test_editor_pick.cpp` | editor ray picking |
+| `test_frame_capture_args.cpp` | frame-capture argument parser and row conversion |
+| `test_map_io.cpp` | `.map` I/O round-trip |
+| `test_mouse_disabled.cpp` | `TRIGGERON_NO_MOUSE` handling |
+| `test_particle.cpp` | particle simulation and directional emission |
+| `test_raycast.cpp` | ray-AABB intersection |
+| `test_recoil_math.cpp` | recoil prediction math |
+| `test_recoil_view_sync.cpp` | rendered-view / recoil-pool sync contract |
+| `test_yard_map.cpp` | invariants of the generated `resource/maps/yard.map` |
+| `test_asset_files.cpp` | asset-pack reader (built and run by `tools/test_asset_files.py`) |
+| `test_session_join.cpp` | connect/join handshake against a real `game_server` (below) |
+
+For example, from the repository root:
 
 ```
-cl /nologo /std:c++17 /EHsc /W4 /DPARTICLE_TEST_BUILD /I . /I Graphics Game\tests\test_particle.cpp Graphics\particle.cpp /Fe:_test_particle.exe
-_test_particle.exe
+cmd /c "tools\cl_test.cmd Game\tests\test_color_math.cpp /Fe:_test_color_math.exe"
+_test_color_math.exe
 ```
 
-The exact command line for each test is in the comment at the top of its file.
+The exact command line (extra sources, `/I` paths and defines) for each test is
+in the comment at the top of its file. `test_map_io.cpp` and
+`test_recoil_math.cpp` need no engine sources; `test_particle.cpp` and
+`test_decal.cpp` use their `*_TEST_BUILD` define to stay D3D-free;
+`test_mouse_disabled.cpp` stubs the Win32 entry points.
 
 `test_session_join` is not engine-independent: it drives the real
 `ENetClientNetwork` against a running `game_server` and checks the half of the
@@ -445,8 +500,11 @@ _test_session_join.exe --host <server> --port 7905
 
 The asset-pipeline Python tests are `tools/test_build_pak.py`,
 `tools/test_asset_files.py`, `tools/test_cook_audio.py` and
-`tools/test_cook_texture.py`. Run them with Python 3.10+ and Pillow; the tests
-that compile a small C++ harness also need `cl` from an x64 developer prompt.
+`tools/test_cook_texture.py`. Run them from an x64 Visual Studio developer
+prompt with Python 3.10+ and Pillow (the tests that compile a small C++ harness
+also need `cl`). The standalone C++ harnesses `tools/test_cook_model.cpp` and
+`tools/test_model_parity.cpp` (the latter is built and run by
+`tools/test_asset_files.py`) have their command lines at the top of each file.
 
 ## Project Structure
 

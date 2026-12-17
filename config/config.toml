@@ -51,10 +51,16 @@ monitor_index = 0
 vsync         = true    # Present() sync interval 1 vs 0
 max_fps       = 0       # 0 = uncapped; only has an effect with vsync = false
 
-# Applies live like the display.* keys above.
+# No fov key: camera FOV is fixed. The first-person camera uses a vertical 45°
+# (XM_PIDIV4 radians) FOV applied to the projection matrix in
+# Game/player_cam_fps.cpp; the display.fov subscription is disabled until the
+# viewmodel has FOV compensation. The debug orbit camera and editor camera have
+# their own fixed FOVs (see README.md).
+
+# Read at startup from config.toml or user_settings.toml (not in the settings UI).
 [graphics]
 # Exposure bias in EV applied to the HDR scene before ACES tone mapping
-# (Graphics/renderer.cpp).
+# (Graphics/renderer.cpp). Any float is accepted; the code does not clamp it.
 # 0.0 = calibrated default (region median matched to the pre-HDR build)
 # +1.0 = one stop brighter (doubles exposure)
 # -1.0 = one stop darker (halves exposure)
