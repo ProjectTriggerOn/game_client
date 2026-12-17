@@ -6,13 +6,26 @@
 
 $ErrorActionPreference = 'Stop'
 
-# vcvars64.bat finds the toolset through vswhere, which ships in this directory.
-$installer = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer'
-$env:PATH = "$installer;$env:PATH"
-$vcvars = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
+# Locate vcvars64.bat through vswhere so any VS edition or install path works;
+# fall back to the standard VS 2022 Build Tools path when vswhere is absent.
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vcvars = $null
+if (Test-Path $vswhere) {
+    $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if ($vsPath) {
+        $candidate = Join-Path ($vsPath | Select-Object -First 1) 'VC\Auxiliary\Build\vcvars64.bat'
+        if (Test-Path $candidate) { $vcvars = $candidate }
+    }
+}
+if (-not $vcvars) {
+    $vcvars = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
+}
 if (-not (Test-Path $vcvars)) {
     Write-Error "vcvars64.bat not found: $vcvars"
 }
+# vcvars64.bat may call vswhere from PATH, so keep its directory on PATH.
+$installer = Split-Path -Parent $vswhere
+if (Test-Path $installer) { $env:PATH = "$installer;$env:PATH" }
 
 # Keep in step with cl_common.props (Release).
 $clFlags = '/nologo /std:c++17 /EHsc /O2 /Oi /fp:precise /W4 /WX /sdl /permissive- /DNOMINMAX /MT /I Shared /I Network'
