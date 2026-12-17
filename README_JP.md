@@ -112,7 +112,7 @@ python tools/test_asset_files.py --assets ../game_assets --verify resource/game.
 ```toml
 [network]
 mode        = "mock"      # "mock" | "local" | "remote"
-map         = "yard"  # resource/maps/<name>。サーバーの --map と一致させること
+map         = "yard"      # resource/maps/<name>。サーバーの --map と一致させること
 server_port = 7777
 local_host  = "127.0.0.1"
 remote_host = "127.0.0.1"

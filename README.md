@@ -110,7 +110,7 @@ Edit `config/config.toml` (the `config/` folder beside the executable). That fil
 ```toml
 [network]
 mode        = "mock"      # "mock" | "local" | "remote"
-map         = "yard"  # resource/maps/<name>; must match the server's --map
+map         = "yard"      # resource/maps/<name>; must match the server's --map
 server_port = 7777
 local_host  = "127.0.0.1"
 remote_host = "127.0.0.1"
