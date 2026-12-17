@@ -400,7 +400,7 @@ cl /nologo /std:c++17 /EHsc /W4 /DPARTICLE_TEST_BUILD /I . /I Graphics Game\test
 _test_particle.exe
 ```
 
-The exact command line for each test is in the comment at the top of its file.
+The exact command line for each test is in the comment at the top of its file. `test_audio_catalog` expects every WAV file that `config/audio_catalog.toml` names to exist in `resource/audio/`, so it fails on a checkout without the licensed assets (see [Assets](#assets)).
 Recoil math itself is tested on the server side, where `Shared/` lives.
 
 `test_session_join` drives the real `ENetClientNetwork` against a running
