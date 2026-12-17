@@ -12,11 +12,9 @@
 #include "shader_3d.h"
 #include "grid.h"
 #include "sprite_anime.h"
-#include "debug_text.h"
 #include "texture.h"
 #include <thread>
 #include "system_timer.h"
-#include <sstream>
 #include "DirectXMath.h"
 #include "key_logger.h"
 #include "mouse.h"
@@ -51,7 +49,6 @@
 #include "debug_log.h"
 #include "asset_files.h"
 #include "asset_version.h"
-#include "game.h"
 #include "map.h"
 #include "mouse_policy.h"
 #include "ui_policy.h"
@@ -298,18 +295,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 
 	Collision_DebugInitialize(Direct3D_GetDevice(), Direct3D_GetDeviceContext());
 
-#if defined(_DEBUG) || defined(DEBUG)
-
-	hal::DebugText dt(Direct3D_GetDevice(), Direct3D_GetDeviceContext(),
-		L"resource/texture/consolab_ascii_512.png",
-		Direct3D_GetBackBufferWidth(), Direct3D_GetBackBufferHeight(),
-		0.0f, 900.0f,
-		0, 0,
-		0.0f, 16.0f
-	);
-
-#endif // _DEBUG || DEBUG
-
 	ShowWindow(hWnd, nCmdShow);
 
 	UpdateWindow(hWnd);
@@ -434,15 +419,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			// it can't paint over the loading curtain.
 			if (!SceneTransition_IsActive())
 				Fade_Draw();
-
-
-
-
-
-#if defined(_DEBUG) || defined(DEBUG)
-
-
-#endif // _DEBUG || DEBUG
 
 			Direct3D_Present();
 

@@ -285,11 +285,6 @@ void Register(ultralight::View* view) {
         Display::RequestRevert();
     };
 
-    game["getPlayerList"] = (JSCallbackWithRetval)[](const JSObject&, const JSArgs&) -> JSValue {
-        // TODO(lobby): fill from server snapshot
-        return JSEval("[]");
-    };
-
     game["getVersion"] = (JSCallbackWithRetval)[](const JSObject&, const JSArgs&) -> JSValue {
         return JSValue(__DATE__ " " __TIME__);
     };

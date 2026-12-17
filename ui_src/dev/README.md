@@ -64,7 +64,7 @@ div to both files.**
 - **Display settings**: `getDisplayInfo` (with a fake monitor list),
   `applyDisplaySettings`, `confirmDisplaySettings`, `revertDisplaySettings`,
   including the 15-second auto-revert countdown
-- **Misc**: `getPlayerList`, `getVersion`, `log`
+- **Misc**: `getVersion`, `log`
 
 ## What it does not cover
 

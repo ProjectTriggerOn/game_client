@@ -202,7 +202,6 @@ public:
     std::string LocalHost()   const { return GetString("network", "local_host",  "127.0.0.1"); }
     std::string RemoteHost()  const { return GetString("network", "remote_host", "127.0.0.1"); }
     int         ServerPort()  const { return GetInt   ("network", "server_port", 7777); }
-    double      TickRate()    const { return GetDouble("server",  "tick_rate",   32.0); }
 
 private:
     Config() = default;

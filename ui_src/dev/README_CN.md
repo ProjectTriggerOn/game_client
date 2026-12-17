@@ -58,7 +58,7 @@ python -m http.server 8000
 - **配置**：`getConfig`、`setConfig`、`saveConfig`，写进 `localStorage`，刷新后还在
 - **显示设置**：`getDisplayInfo`（显示器列表是假的）、`applyDisplaySettings`、
   `confirmDisplaySettings`、`revertDisplaySettings`，包含 15 秒自动回滚的倒计时
-- **其它**：`getPlayerList`、`getVersion`、`log`
+- **其它**：`getVersion`、`log`
 
 ## 没覆盖哪些
 

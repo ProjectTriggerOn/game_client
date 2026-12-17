@@ -63,7 +63,7 @@ python -m http.server 8000
 - **ディスプレイ設定**: `getDisplayInfo`（モニター一覧はダミー）、
   `applyDisplaySettings` / `confirmDisplaySettings` / `revertDisplaySettings`。
   15 秒の自動復帰カウントダウンも含みます
-- **その他**: `getPlayerList` / `getVersion` / `log`
+- **その他**: `getVersion` / `log`
 
 ## 実装していないもの
 
