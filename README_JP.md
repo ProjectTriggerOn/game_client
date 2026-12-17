@@ -474,7 +474,7 @@ _test_color_math.exe
 ```
 
 各テストの正確なコマンドライン（追加ソース、`/I` パス、定義）は、それぞれの
-ファイル冒頭のコメントにあります。`test_map_io.cpp` と `test_recoil_math.cpp` は
+ファイル冒頭のコメントにあります。`test_audio_catalog` は `config/audio_catalog.toml` に書かれた WAV ファイルがすべて `resource/audio/` にあることを前提とするため、ライセンス付き素材のないチェックアウトでは失敗します（[素材](#素材)を参照）。`test_map_io.cpp` と `test_recoil_math.cpp` は
 エンジンのソースを必要とせず、`test_particle.cpp` と `test_decal.cpp` は
 `*_TEST_BUILD` 定義で D3D 非依存にし、`test_mouse_disabled.cpp` は Win32 の
 エントリポイントをスタブ化します。

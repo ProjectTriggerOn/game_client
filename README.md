@@ -481,7 +481,7 @@ _test_color_math.exe
 ```
 
 The exact command line (extra sources, `/I` paths and defines) for each test is
-in the comment at the top of its file. `test_map_io.cpp` and
+in the comment at the top of its file. `test_audio_catalog` expects every WAV file that `config/audio_catalog.toml` names to exist in `resource/audio/`, so it fails on a checkout without the licensed assets (see [Assets](#assets)). `test_map_io.cpp` and
 `test_recoil_math.cpp` need no engine sources; `test_particle.cpp` and
 `test_decal.cpp` use their `*_TEST_BUILD` define to stay D3D-free;
 `test_mouse_disabled.cpp` stubs the Win32 entry points.
