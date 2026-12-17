@@ -120,7 +120,6 @@ Compiler options live in `cl_common.props` (imported by every project). It pins 
 
 ```
 msbuild TriggerOn.sln /t:sim_digest /p:Configuration=Release /p:Platform=x64
-mkdir x64\logs
 x64\Release\sim_digest.exe resource/maps/yard.map --out x64/logs/digest_msvc.txt
 ```
 
