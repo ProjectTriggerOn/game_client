@@ -71,7 +71,7 @@ python -m http.server 8000
 |--------|------------------|
 | `resume` / `openSettings` / `backToPause` | ポーズ画面の RESUME・SETTINGS を押しても何も起きません。ページ側は `window.game?.resume?.()` の形で呼ぶので、エラーにはなりません |
 | `uiClick` | UI のクリック音が鳴りません（ここにはオーディオエンジンがありません） |
-| `setFloodDebug` / `getFloodStats` | フラッドパネルは見た目を調整するための静的なマークアップです。`flood.js` はブリッジ関数の有無を確認してから呼び出します |
+| `setFloodDebug` / `getFloodStats` | パネルの DOM は `flood.js` が生成しますが、操作しても何も起きません。ブリッジ関数の有無は毎回確認します |
 
 C++ から JS への呼び出しもモックされていません。ゲーム内では試合の進行に合わせて C++ が
 `window.onHealthChanged` / `onAmmoChanged` / `onScoresChanged` / `onKillFeed` /

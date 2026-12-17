@@ -73,8 +73,8 @@ MockServer* g_pMockServer = nullptr;
 
 INetwork* g_pNetwork = nullptr;
 #if defined(_DEBUG)
-ENetClientNetwork* g_pFloodNet = nullptr;   // flood debug target (used by ui_bridge.cpp)
-bool g_FloodPanelOpen = false;              // F8-toggled flood panel (used by ui_policy.cpp)
+ENetClientNetwork* g_pFloodNet = nullptr;   // load/stress test target (used by ui_bridge.cpp)
+bool g_FloodPanelOpen = false;              // F8-toggled load/stress test panel (used by ui_policy.cpp)
 #endif
 
 // "mock", "local", or "remote" (config.toml)
@@ -385,7 +385,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE,[[maybe_unused
 			// PollEvents always runs to keep the connection alive.
 			const bool inGameScene = (Scene_GetCurrent() == SCENE_GAME);
 #if defined(_DEBUG)
-			// The panel is modal while open; the flood itself runs in the background.
+			// The panel is modal while open; the load/stress test runs in the background.
 			if (inGameScene && KeyLogger_IsTrigger(KK_F8))
 			{
 				g_FloodPanelOpen = !g_FloodPanelOpen;

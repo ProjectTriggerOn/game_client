@@ -75,7 +75,9 @@
            (main.cpp) and ui_manager.cpp resolves its roots exe-relative with no CWD
            fallback, so the assets have to BE beside the exe. That is why the Release
            build robocopies them, which also makes a local build rehearse the shipped
-           layout. It must stay LAST: the lines above write this build's fresh .cso.
+           layout. The mirror also drops the browser-only dev files and the Debug-only
+           load/stress test panel from resource\ui\. It must stay LAST: the lines above
+           write this build's fresh .cso.
 
            /MIR rather than xcopy because xcopy cannot delete, and a stale leftover here
            would mask the missing-file bug this staging exists to catch (a stale
@@ -88,6 +90,10 @@ xcopy /D /Y /I "$(TargetDir)ui\*.cso" "$(ProjectDir)resource\shader\ui\"
 xcopy /Y /D "$(ProjectDir)ThirdParty\ultralight\bin\*.dll" "$(TargetDir)"
 xcopy /Y /D "$(ProjectDir)assimp-vc143-mt.dll" "$(TargetDir)"
 if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ui_src" "$(ProjectDir)resource\ui\"
+if "$(ConfigurationName)" == "Release" if exist "$(ProjectDir)resource\ui\flood.js" del /Q "$(ProjectDir)resource\ui\flood.js"
+if "$(ConfigurationName)" == "Release" if exist "$(ProjectDir)resource\ui\flood.css" del /Q "$(ProjectDir)resource\ui\flood.css"
+if "$(ConfigurationName)" == "Release" if exist "$(ProjectDir)resource\ui\dev.html" del /Q "$(ProjectDir)resource\ui\dev.html"
+if "$(ConfigurationName)" == "Release" if exist "$(ProjectDir)resource\ui\dev" rmdir /S /Q "$(ProjectDir)resource\ui\dev"
 if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdParty\ultralight\resources" "$(ProjectDir)resource\ultralight\resources\"
 if "$(ConfigurationName)" == "Release" (
 robocopy "$(ProjectDir)resource" "$(TargetDir)resource" /MIR /NJH /NJS /NFL /NDL /NP
@@ -141,7 +147,9 @@ exit /b 0
            (main.cpp) and ui_manager.cpp resolves its roots exe-relative with no CWD
            fallback, so the assets have to BE beside the exe. That is why the Release
            build robocopies them, which also makes a local build rehearse the shipped
-           layout. It must stay LAST: the lines above write this build's fresh .cso.
+           layout. The mirror also drops the browser-only dev files and the Debug-only
+           load/stress test panel from resource\ui\. It must stay LAST: the lines above
+           write this build's fresh .cso.
 
            /MIR rather than xcopy because xcopy cannot delete, and a stale leftover here
            would mask the missing-file bug this staging exists to catch (a stale
@@ -154,6 +162,10 @@ xcopy /D /Y /I "$(TargetDir)ui\*.cso" "$(ProjectDir)resource\shader\ui\"
 xcopy /Y /D "$(ProjectDir)ThirdParty\ultralight\bin\*.dll" "$(TargetDir)"
 xcopy /Y /D "$(ProjectDir)assimp-vc143-mt.dll" "$(TargetDir)"
 if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ui_src" "$(ProjectDir)resource\ui\"
+if "$(ConfigurationName)" == "Release" if exist "$(ProjectDir)resource\ui\flood.js" del /Q "$(ProjectDir)resource\ui\flood.js"
+if "$(ConfigurationName)" == "Release" if exist "$(ProjectDir)resource\ui\flood.css" del /Q "$(ProjectDir)resource\ui\flood.css"
+if "$(ConfigurationName)" == "Release" if exist "$(ProjectDir)resource\ui\dev.html" del /Q "$(ProjectDir)resource\ui\dev.html"
+if "$(ConfigurationName)" == "Release" if exist "$(ProjectDir)resource\ui\dev" rmdir /S /Q "$(ProjectDir)resource\ui\dev"
 if "$(ConfigurationName)" == "Release" xcopy /Y /D /E /I "$(ProjectDir)ThirdParty\ultralight\resources" "$(ProjectDir)resource\ultralight\resources\"
 if "$(ConfigurationName)" == "Release" (
 robocopy "$(ProjectDir)resource" "$(TargetDir)resource" /MIR /NJH /NJS /NFL /NDL /NP

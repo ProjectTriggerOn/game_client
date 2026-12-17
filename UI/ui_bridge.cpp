@@ -17,7 +17,7 @@
 #include <string>
 
 #if defined(_DEBUG)
-#include "enet_client_network.h"   // flood debug control (Debug builds only)
+#include "enet_client_network.h"   // load/stress test control (Debug builds only)
 #include <cstdio>                  // snprintf for the stats JSON
 // Null on the mock network, so every use is null-guarded.
 extern ENetClientNetwork* g_pFloodNet;
@@ -312,7 +312,7 @@ void Register(ultralight::View* view) {
     };
 
 #if defined(_DEBUG)
-    // Flood debug: a stress tool, must stay out of Release.
+    // Load/stress test: a debug-only tool, must stay out of Release.
     // game.setFloodDebug(on:bool, ratePerSec:int, mode:int)  mode 0=valid 1=junk 2=oversized
     game["setFloodDebug"] = (JSCallback)[](const JSObject&, const JSArgs& args) {
         if (!g_pFloodNet || args.size() < 3) return;
@@ -389,6 +389,12 @@ void Register(ultralight::View* view) {
 #endif // EDITOR_ENABLED
 
     DebugLog("[UI:bridge] game.* registered", "");
+
+#if defined(_DEBUG)
+    // The load/stress test panel is Debug-only; load it here instead of from
+    // index.html so the Release UI mirror can exclude flood.js and flood.css.
+    JSEval("(function(){var s=document.createElement('script');s.src='flood.js';document.body.appendChild(s);})()");
+#endif
 }
 
 void Unbind() {

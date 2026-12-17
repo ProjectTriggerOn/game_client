@@ -72,7 +72,7 @@ div to both files.**
 |------------|-----------------------------|
 | `resume`, `openSettings`, `backToPause` | the pause menu's RESUME and SETTINGS buttons do nothing. Page JS calls them as `window.game?.resume?.()`, so there is no error |
 | `uiClick` | no UI click sound (there is no audio engine here) |
-| `setFloodDebug`, `getFloodStats` | the flood panel is static markup to style; `flood.js` checks that each bridge call exists before using it |
+| `setFloodDebug`, `getFloodStats` | `flood.js` creates the panel DOM, but its controls do nothing; every bridge call is feature-checked |
 
 Calls from C++ into JS are not mocked either. In the game, C++ calls
 `window.onHealthChanged`, `onAmmoChanged`, `onScoresChanged`, `onKillFeed`,

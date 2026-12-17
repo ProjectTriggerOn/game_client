@@ -66,7 +66,7 @@ python -m http.server 8000
 |--------|----------------|
 | `resume`、`openSettings`、`backToPause` | 暂停菜单的 RESUME 和 SETTINGS 点了没反应。页面侧用 `window.game?.resume?.()` 调用，所以不会报错 |
 | `uiClick` | 没有 UI 点击音（这里也没有音频引擎） |
-| `setFloodDebug`、`getFloodStats` | flood 面板只是可以调样式的静态标记；`flood.js` 每次调 bridge 前都会先检查函数是否存在 |
+| `setFloodDebug`、`getFloodStats` | 面板 DOM 由 `flood.js` 自行生成，但控件不起作用；每次调用 bridge 前都会先检查函数是否存在 |
 
 C++ 调用 JS 的方向也没有 mock。游戏里 C++ 会随着对局进行调用 `window.onHealthChanged`、
 `onAmmoChanged`、`onScoresChanged`、`onKillFeed`、`onMatchTimerChanged`、
